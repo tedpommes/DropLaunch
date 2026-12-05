@@ -3,7 +3,7 @@
 // what was dropped on DropLaunch (by kind, to pick from), Rent a server and About. Language and
 // theme files can be dropped on the window or the exe too; switching languages reloads the window
 // (servers and SteamCMD keep going), switching themes doesn't.
-import { $, el, icon, invoke, toast, fmtWhen, confirmDialog, fitPath, pointAt, revealFile } from "./util.js";
+import { $, el, icon, invoke, toast, fmtBytes, fmtWhen, confirmDialog, fitPath, pointAt, revealFile } from "./util.js";
 import { t, tn, language } from "./i18n.js";
 import { themes } from "./theme.js";
 import { rentPage } from "./rent.js";
@@ -105,6 +105,8 @@ export function initSettings(ctx) {
     b.addonFoundGroup = group(t("settings.addons.found"));
     b.addonFound = el("div", { class: "addon-list" });
     b.addonFoundGroup.hidden = b.addonFound.hidden = true;
+    // The add-ons on DropLaunch's GitHub page, once asked for.
+    b.addonOnline = el("div", { class: "addon-list addon-online" });
     const content = {
       assets: [b.assetKinds, b.assetList, b.assetNote],
       addons: [
@@ -113,6 +115,8 @@ export function initSettings(ctx) {
         group(t("settings.addons.installed")),
         b.addonList,
         el("p", { class: "set-drop" }, icon("upload"), el("span", { text: t("settings.addons.drop") })),
+        group(t("settings.addons.online")),
+        b.addonOnline,
         group(t("settings.addons.more")),
         card(
           action(t("settings.addons.add"), t("settings.addons.add.note"), "plus", () => ctx.addons.pick(false).then(loadAddons)),
@@ -264,6 +268,91 @@ export function initSettings(ctx) {
   async function loadAddons() {
     if (!ctx.addons) return;
     renderAddons(await ctx.addons.refresh());
+    // Asked for before: shown again with what you have now (GitHub isn't asked again).
+    if (online.offer || online.error) lookOnline(false);
+    else renderOnline();
+  }
+
+  // ---------------------------------------------------------------- add-ons to download (addonlist.rs)
+  /** The list from DropLaunch's GitHub page: only read when you ask (Show add-ons to download). */
+  const online = { looking: false, offer: null, error: null };
+
+  async function lookOnline(fresh) {
+    online.looking = fresh;
+    if (fresh) renderOnline();
+    try {
+      online.offer = await invoke("addons_online", { fresh });
+      online.error = null;
+    } catch (err) {
+      online.error = String(err);
+    }
+    online.looking = false;
+    renderOnline();
+  }
+
+  function renderOnline() {
+    if (!built) return;
+    const box = built.addonOnline;
+    if (!online.offer && !online.error) {
+      const show = action(t("settings.addons.online.show"), t(online.looking ? "settings.addons.online.looking" : "settings.addons.online.show.note"), "download", () => lookOnline(true));
+      show.disabled = online.looking;
+      box.replaceChildren(card(show));
+      return;
+    }
+    const again = small(t(online.looking ? "settings.addons.online.looking" : "settings.addons.online.again"), "refresh", () => lookOnline(true));
+    again.disabled = online.looking;
+    const rows = online.error
+      ? [el("div", { class: "set-card addon-empty" }, el("p", { class: "addon-problem", text: online.error }))]
+      : online.offer.addons.length
+        ? online.offer.addons.map(onlineRow)
+        : [el("div", { class: "set-card addon-empty" }, el("p", { class: "set-note", text: t("settings.addons.online.none") }))];
+    const leftOut = online.offer?.leftOut ? tn("settings.addons.online.leftOut", online.offer.leftOut) : "";
+    box.replaceChildren(...rows, el("div", { class: "addon-online-foot" }, el("span", { class: "set-note", text: [t("settings.addons.online.signed"), leftOut].filter(Boolean).join(" ") }), again));
+  }
+
+  /** One add-on to download: Add (or Update) downloads it, checks it, then asks like any other. */
+  function onlineRow(o) {
+    const facts = [t("addons.version", { version: o.version }), o.author && t("addons.by", { author: o.author }), fmtBytes(o.size)].filter(Boolean).join(" · ");
+    const have = o.installed && !o.update;
+    const tag = o.needs
+      ? el("span", { class: "builtin-tag", text: t("settings.addons.online.needs", { version: o.needs }) })
+      : have
+        ? el("span", { class: "builtin-tag", text: t("settings.addons.online.have") })
+        : o.update
+          ? el("span", { class: "builtin-tag", text: t("settings.addons.found.updateTag", { from: o.installed }) })
+          : null;
+    let button = null;
+    if (!o.needs && !have) {
+      const label = el("span", { text: o.update ? t("settings.addons.online.update", { version: o.version }) : t("settings.addons.online.add") });
+      button = el("button", { type: "button", class: "btn btn-small btn-primary" }, icon(o.update ? "download" : "plus"), label);
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        label.textContent = t("settings.addons.online.downloading");
+        try {
+          await ctx.addons.offer(await invoke("addon_download", { id: o.id }));
+        } catch (err) {
+          toast(String(err), "error");
+        }
+        await invoke("addon_download_clear").catch(() => {});
+        loadAddons();
+      });
+    }
+    return el(
+      "div",
+      { class: `set-card addon-row addon-found addon-online-row${have ? " off" : ""}`, dataset: { online: o.id } },
+      el(
+        "div",
+        { class: "addon-row-head" },
+        el("span", { class: "addon-row-icon" }, icon(o.icon ?? "puzzle")),
+        el("span", { class: "set-text" }, el("span", { class: "set-title", text: o.name }), el("span", { class: "set-note", text: facts })),
+        tag,
+      ),
+      o.description ? el("p", { class: "set-note addon-desc", text: o.description }) : null,
+      o.permissions.length
+        ? el("div", { class: "addon-chips" }, o.permissions.map((p) => el("span", { class: "addon-chip", title: ctx.addons.permissionText(o, p), text: ctx.addons.permissionName(p) })))
+        : null,
+      button ? el("div", { class: "addon-actions" }, button) : null,
+    );
   }
 
   function renderAddons(s) {
@@ -1043,6 +1132,7 @@ export function initSettings(ctx) {
         box({ id: "carbonUrl", title: t("settings.advanced.carbonUrl"), note: t("settings.advanced.carbonUrl.note") }),
         box({ id: "oxideUrl", title: t("settings.advanced.oxideUrl"), note: t("settings.advanced.oxideUrl.note") }),
         box({ id: "rusteditUrl", title: t("settings.advanced.rusteditUrl"), note: t("settings.advanced.rusteditUrl.note") }),
+        box({ id: "addonsUrl", title: t("settings.advanced.addonsUrl"), note: t("settings.advanced.addonsUrl.note") }),
       ],
       texts: [
         box({ id: "readyText", title: t("settings.advanced.readyText"), note: t("settings.advanced.readyText.note") }),

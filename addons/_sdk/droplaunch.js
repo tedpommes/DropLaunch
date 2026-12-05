@@ -308,6 +308,38 @@
   /** One argument for a console command, in quotes (quotes inside become ', new lines spaces). */
   const quote = (value) => `"${String(value ?? "").replace(/"/g, "'").replace(/[\r\n]+/g, " ").trim()}"`;
 
+  // ---------------------------------------------------------------- map helpers
+  // Rust's world: x to the east, z to the north (y is the height), 0,0 in the middle, `worldSize`
+  // metres across. A map's picture has north at the top.
+
+  /** Where a world spot is on the map's picture: from its top left, 0 to 1 across and down. */
+  const toPicture = (x, z, worldSize) => ({ x: x / worldSize + 0.5, y: 0.5 - z / worldSize });
+
+  /** The world spot at a place on the map's picture (from its top left, 0 to 1 across and down). */
+  const toWorld = (x, y, worldSize) => ({ x: (x - 0.5) * worldSize, z: (0.5 - y) * worldSize });
+
+  /** Rust's grid letters: A..Z, then AA, AB, ... */
+  function column(i) {
+    let name = "";
+    for (let n = i; n >= 0; n = Math.floor(n / 26) - 1) name = String.fromCharCode(65 + (n % 26)) + name;
+    return name;
+  }
+
+  /**
+   * The grid square of a world spot, like the in-game map shows it ("G12"). `grid`: what
+   * reports.list gives (measured on the server by DropLaunch's plugin); left out, Rust's usual
+   * 146 m squares from the map's top left.
+   */
+  function gridName(x, z, worldSize, grid) {
+    const g = grid?.cell > 1 ? grid : null;
+    const cell = g ? g.cell : 146;
+    const cellZ = g ? g.cellZ || g.cell : 146;
+    const x0 = g ? g.x0 : -worldSize / 2;
+    const z0 = g ? g.z0 : worldSize / 2;
+    const firstRow = g ? Number.parseInt(String(g.first).replace(/^[A-Z]+/, ""), 10) || 0 : 0;
+    return `${column(Math.max(0, Math.floor((x - x0) / cell)))}${Math.max(0, Math.floor((z0 - z) / cellZ)) + firstRow}`;
+  }
+
   const confirm = (o) => form({ ...o, fields: [] }).then((v) => v !== null);
   const prompt = ({ value = "", placeholder, ...o }) => form({ ...o, fields: [{ name: "value", value, placeholder }] }).then((v) => (v ? v.value : null));
 
@@ -341,9 +373,20 @@
       list: () => call("kits.list"),
       give: (kit, players) => call("kits.give", { kit, players }),
     },
-    maps: { list: () => call("maps.list") },
+    maps: {
+      list: () => call("maps.list"),
+      /**
+       * A map's picture: { url, pixels, worldSize }. `url` is a PNG (a data: URL) for an <img> or a
+       * canvas, `pixels` wide and high. `map`: a `path` from maps.list (left out: the map on the
+       * server). `size`: at most this many pixels wide (64 or more; left out: the full picture).
+       */
+      picture: (map, { size } = {}) => call("maps.picture", { map: map ?? "", size }),
+      toPicture,
+      toWorld,
+      gridName,
+    },
     reports: {
-      /** The bug reports of the map that runs (or ran last): { map, reports }. */
+      /** The bug reports of the map that runs (or ran last): { map, reports, size, grid, monuments }. */
       list: () => call("reports.list"),
       setFixed: (id, fixed = true) => call("reports.setFixed", { id, fixed }),
       delete: (id) => call("reports.delete", { id }),
@@ -360,6 +403,14 @@
        * changed since: code `changed`). `modified` null makes a server.cfg that isn't there.
        */
       write: (path, text, modified, folder) => call("configs.write", { path, text, modified, folder }),
+    },
+    startfiles: {
+      /**
+       * Adds a procedural map's start file (its text) to Your start files in the map list, as
+       * `name` (made safe, a .bat). Code `exists` when there's one by that name: pass
+       * { replace: true } to change it. Resolves with { name, replaced, inUse }.
+       */
+      add: (name, text, { replace = false } = {}) => call("startfiles.add", { name, text, replace }),
     },
     storage: {
       get: storageGet,

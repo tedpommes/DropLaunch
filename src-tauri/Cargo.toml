@@ -1,6 +1,6 @@
 [package]
 name = "droplaunch"
-version = "2.1.0"
+version = "2.1.1"
 description = "DropLaunch - Rust map testing made simple"
 authors = ["TedPommes"]
 license = "GPL-3.0-or-later"
@@ -45,6 +45,9 @@ blake3 = "1"
 ed25519-dalek = { version = "3", default-features = false }
 # Map pictures for the playtest page (.map files are LZ4 compressed); block decoding only.
 lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-decode", "checked-decode"] }
+# Map pictures for add-ons as PNG (deflate and its checksum), and Linux's SteamCMD .tar.gz; the
+# zip and HTTP clients bring it along already.
+flate2 = "1"
 
 [dev-dependencies]
 # examples/mapinfo.rs (map preview research)
@@ -77,7 +80,6 @@ native-tls = "0.2"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 
 [target.'cfg(unix)'.dependencies]
-flate2 = "1"
 tar = "0.4"
 
 [features]

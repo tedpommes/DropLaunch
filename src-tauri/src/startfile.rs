@@ -52,7 +52,7 @@ const RETIRED_LEVELURL_ENV: &str = "DROPLAUNCH_LEVELURL";
 pub const DROPPED_DIR: &str = "StartFiles";
 const DROPPED_EXT: &str = ".txt";
 /// Bigger files aren't start files.
-const MAX_SCRIPT: u64 = 256 * 1024;
+pub const MAX_SCRIPT: u64 = 256 * 1024;
 /// In a file that takes the settings of one of yours: `rem Uses the settings of <file>, your start file.`
 const CHOSEN_MARK: &str = "Uses the settings of";
 const CHOSEN_END: &str = ", your start file.";
@@ -592,6 +592,12 @@ pub fn keep_dropped(data: &Path, name: &str, text: &str) -> Result<(PathBuf, Use
         .and_then(|_| std::fs::write(&copy, text))
         .map_err(|e| crate::t!("startFiles.cantKeep", name, error = e))?;
     Ok((copy, usage))
+}
+
+/// The name a start file an add-on made is kept under: `name` made safe (letters, digits, '-'
+/// and '_'), as a .bat (.sh on Linux). The same name again is the same file.
+pub fn made_name(name: &str) -> String {
+    format!("{}.{EXT}", sanitize(&map_title(Path::new(name.trim()))))
 }
 
 /// A procedural map's start file: no custom map, and a level, seed or size of its own (one that
@@ -1409,6 +1415,12 @@ mod tests {
     fn names_are_safe_and_never_collide_with_procgen() {
         assert_eq!(sanitize("My Map (v2) & co"), "My_Map_v2_co");
         assert_eq!(sanitize("..."), "map");
+        // An add-on's start file: always a script DropLaunch lists, whatever name it gave.
+        assert_eq!(made_name("My big map!"), format!("My_big_map.{EXT}"));
+        assert_eq!(made_name("start.exe"), format!("start.{EXT}"));
+        assert_eq!(made_name("../../x.bat"), format!("x.{EXT}"));
+        assert_eq!(made_name("  "), format!("map.{EXT}"));
+        assert!(dropped_name(&dropped_copy(Path::new("D"), &made_name("a b"))).is_some());
         assert_eq!(key_for(&Target::Map(PathBuf::from("x/procgen_server.map"))), "procgen_server_map");
         // A start file of yours from the map list: a file of its own, never a map's or the
         // procedural map's.

@@ -1929,6 +1929,76 @@ kbd {
   box-shadow: 0 0 0 3px rgb(var(--warn-rgb) / 0.18);
 }
 
+/* The tabs stay on one line and inside their space. Add-ons add tabs, so when they don't fit
+   between the logo and the buttons, layout.js makes room a step at a time (fit-1 to fit-6 on the
+   top bar, each one keeping the ones before it). */
+.tabs {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tabs button {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 1: the logo without the name and the preview tag. */
+.topbar.fit-1 .brand-name,
+.topbar.fit-1 .tag {
+  display: none;
+}
+
+/* 2: the status pills say only what they're about (the dot says how it is), More options is
+   its icon. */
+.topbar.fit-2 .status-group .pill[data-short] span {
+  display: none;
+}
+
+.topbar.fit-2 .status-group .pill[data-short]::after {
+  content: attr(data-short);
+}
+
+.topbar.fit-2 .view-toggle span {
+  display: none;
+}
+
+.topbar.fit-2 .view-toggle {
+  padding: 0 9px;
+}
+
+/* 3: the tabs closer together. */
+.topbar.fit-3 .tabs {
+  gap: 2px;
+}
+
+.topbar.fit-3 .tabs button {
+  gap: 6px;
+  padding: 0 11px;
+}
+
+/* 4: only the tabs' icons, but the open one keeps its name; 5: that one too. Their names are
+   tooltips, and still there for screen readers. */
+.topbar.fit-4 .tabs button:not([aria-selected="true"]),
+.topbar.fit-5 .tabs button {
+  padding: 0 12px;
+}
+
+.topbar.fit-4 .tabs button:not([aria-selected="true"]) > span,
+.topbar.fit-5 .tabs button > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 6: still too many: the tabs scroll sideways (the mouse wheel scrolls them too). */
+.topbar.fit-6 .tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 /* ---------- coloured paths ---------- */
 .path {
   font: 12px var(--mono);
@@ -3080,17 +3150,7 @@ kbd {
   margin-left: 2px;
 }
 
-@media (max-width: 1060px) {
-  body:not(.simple) .tag,
-  body:not(.simple) .view-toggle span {
-    display: none;
-  }
-
-  body:not(.simple) .view-toggle {
-    padding: 0 9px;
-  }
-}
-
+/* (With more options the top bar makes room itself: see the tabs' fit steps.) */
 @media (max-width: 720px) {
   .tag {
     display: none;
@@ -4347,79 +4407,200 @@ body.resizing-x * {
   background: transparent;
 }
 
-/* ---------- first start: what DropLaunch does, then setup ---------- */
+/* ---------- first start: test custom maps, or set up a local Rust server ---------- */
 .welcome {
-  width: min(600px, 100%);
+  width: min(720px, 100%);
 }
 
-/* One big button: what setting up gets you. */
-.welcome-card {
-  --tint: var(--accent);
+/* The window itself has the focus when it opens (data-focus="dialog"): no ring for that. */
+.welcome:focus {
+  outline: none;
+}
+
+/* One panel cut in two by a diagonal ("/"): --top and --bot are where the cut meets the top and
+   bottom edge. Hovering a half moves the cut so that half grows. The keyboard's focus does the
+   same, but only while the mouse isn't over the panel: what's pointed at is the one that looks
+   picked, never two at once. */
+.welcome-split {
+  --top: 57%;
+  --bot: 43%;
   position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  padding: 22px 24px;
-  border: 1px solid var(--line-strong);
+  height: 300px;
   border-radius: 16px;
   overflow: hidden;
+  border: 1px solid var(--line-strong);
+  background: var(--inset);
   isolation: isolate;
-  background:
-    radial-gradient(120% 90% at 0% 0%, rgb(var(--accent-rgb) / 0.22), transparent 60%),
-    linear-gradient(160deg, color-mix(in srgb, var(--accent) 7%, var(--card)), color-mix(in srgb, var(--accent) 4%, var(--inset)));
+}
+
+.welcome-split:has(.ws-left:hover),
+.welcome-split:not(:hover):has(.ws-left:focus-visible) {
+  --top: 60%;
+  --bot: 46%;
+}
+
+.welcome-split:has(.ws-right:hover),
+.welcome-split:not(:hover):has(.ws-right:focus-visible) {
+  --top: 54%;
+  --bot: 40%;
+}
+
+.ws-half {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
   font: inherit;
   color: var(--text);
   text-align: left;
   cursor: pointer;
   outline: none;
-  transition: filter 0.2s, border-color 0.2s;
+  transition: clip-path 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.2s;
 }
 
-.welcome-card:hover,
-.welcome-card:focus-visible {
+/* Each choice's colour (--wash and --mix: how strong its glow and its tint are). */
+.ws-maps {
+  --tint: var(--ok);
+  --wash: 20%;
+  --mix: 6%;
+}
+
+.ws-host {
+  --tint: var(--accent);
+  --wash: 22%;
+  --mix: 8%;
+}
+
+/* Where it sits: the left half glows from its top left corner, the right one from its bottom right. */
+.ws-left {
+  clip-path: polygon(0 0, var(--top) 0, var(--bot) 100%, 0 100%);
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in srgb, var(--tint) var(--wash), transparent), transparent 60%),
+    linear-gradient(160deg, color-mix(in srgb, var(--tint) var(--mix), var(--card)), color-mix(in srgb, var(--tint) 4%, var(--inset)));
+}
+
+.ws-right {
+  clip-path: polygon(var(--top) 0, 100% 0, 100% 100%, var(--bot) 100%);
+  background:
+    radial-gradient(120% 90% at 100% 100%, color-mix(in srgb, var(--tint) var(--wash), transparent), transparent 60%),
+    linear-gradient(160deg, color-mix(in srgb, var(--tint) var(--mix), var(--card)), color-mix(in srgb, var(--tint) 4%, var(--inset)));
+}
+
+.ws-half:hover,
+.welcome-split:not(:hover) .ws-half:focus-visible {
   filter: brightness(1.08);
-  border-color: color-mix(in srgb, var(--tint) 45%, transparent);
 }
 
-.welcome-card:active {
+.ws-half:active {
   filter: brightness(0.98);
 }
 
-/* A big faint icon behind it. */
-.welcome-art {
+/* A big faint icon in each half. */
+.ws-art {
   position: absolute;
-  right: 18%;
-  bottom: -70px;
-  z-index: -1;
   width: 190px;
   height: 190px;
   color: var(--tint);
   opacity: 0.06;
-  transform: rotate(-10deg);
   pointer-events: none;
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s;
 }
 
-.welcome-art svg {
+.ws-art svg {
   width: 100%;
   height: 100%;
   stroke-width: 1.3;
 }
 
-.welcome-card:hover .welcome-art,
-.welcome-card:focus-visible .welcome-art {
+.ws-left .ws-art {
+  left: 16%;
+  bottom: -54px;
+  transform: rotate(-10deg);
+}
+
+.ws-right .ws-art {
+  right: 21%;
+  top: -86px;
+  transform: rotate(10deg);
+}
+
+.ws-left:hover .ws-art,
+.welcome-split:not(:hover) .ws-left:focus-visible .ws-art {
   opacity: 0.1;
   transform: rotate(-6deg) translateY(-6px);
 }
 
+.ws-right:hover .ws-art,
+.welcome-split:not(:hover) .ws-right:focus-visible .ws-art {
+  opacity: 0.1;
+  transform: rotate(6deg) translateY(6px);
+}
+
+/* Text: top left in the left half (wide at the top), bottom right in the right half. */
+.ws-content {
+  position: absolute;
+  display: grid;
+  gap: 7px;
+  width: calc(46% - 40px);
+}
+
+.ws-left .ws-content {
+  top: 22px;
+  left: 24px;
+  justify-items: start;
+}
+
+.ws-right .ws-content {
+  right: 24px;
+  bottom: 22px;
+  justify-items: end;
+  text-align: right;
+}
+
+.ws-half strong {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+}
+
+.ws-text {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ws-facts {
+  display: grid;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ws-right .ws-facts {
+  justify-items: end;
+}
+
+.ws-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ws-facts svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--tint);
+}
+
 .welcome-icon {
-  align-self: start;
   width: 42px;
   height: 42px;
   display: grid;
   place-items: center;
+  margin-bottom: 4px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--tint) 16%, transparent);
   color: var(--tint);
@@ -4431,52 +4612,14 @@ body.resizing-x * {
   height: 21px;
 }
 
-.welcome-content {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
+.ws-right > .welcome-icon {
+  position: absolute;
+  top: 22px;
+  right: 24px;
 }
 
-.welcome-content strong {
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--text-strong);
-}
-
-.welcome-facts {
-  display: grid;
-  gap: 4px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.welcome-facts > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.welcome-facts > span > svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--tint);
-}
-
-/* Not in a folder of its own (a drive's root, the Desktop…). */
-.welcome-facts > .warn {
-  align-items: flex-start;
-  color: var(--warn);
-}
-
-.welcome-facts > .warn > svg {
-  margin-top: 2px;
-  color: var(--warn);
-}
-
-/* The button-like pill: fills in when the card is hovered. */
-.welcome-go {
+/* The button-like pill: fills in when its half is hovered. */
+.ws-go {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -4491,27 +4634,158 @@ body.resizing-x * {
   transition: background 0.2s, color 0.2s, gap 0.2s;
 }
 
-.welcome-go svg {
+.ws-go svg {
   width: 16px;
   height: 16px;
 }
 
-.welcome-card:hover .welcome-go,
-.welcome-card:focus-visible .welcome-go {
+.ws-left .ws-go {
+  position: absolute;
+  left: 24px;
+  bottom: 22px;
+}
+
+.ws-right .ws-go {
+  margin-top: 8px;
+}
+
+.ws-half:hover .ws-go,
+.welcome-split:not(:hover) .ws-half:focus-visible .ws-go {
   background: var(--tint);
   color: var(--on-bright);
   gap: 11px;
 }
 
-/* Narrow: the pill goes under the text. */
-@media (max-width: 520px) {
-  .welcome-card {
-    grid-template-columns: auto minmax(0, 1fr);
+/* The cut itself: a thin bright line, with a light running down it when the window opens. */
+.ws-seam {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(var(--overlay-rgb) / 0.05), rgb(var(--overlay-rgb) / 0.4) 50%, rgb(var(--overlay-rgb) / 0.05)) 0 0 / 100% 100%,
+    linear-gradient(180deg, transparent 40%, rgb(var(--overlay-rgb) / 0.9) 50%, transparent 60%) 0 -100% / 100% 200% no-repeat;
+  clip-path: polygon(calc(var(--top) - 1px) 0, calc(var(--top) + 1px) 0, calc(var(--bot) + 1px) 100%, calc(var(--bot) - 1px) 100%);
+  transition: clip-path 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: ws-light 1.4s 0.25s ease-in-out both;
+}
+
+@keyframes ws-light {
+  from {
+    background-position: 0 0, 0 -100%;
   }
 
-  .welcome-go {
-    grid-column: 1 / -1;
-    justify-self: start;
+  to {
+    background-position: 0 0, 0 200%;
+  }
+}
+
+.ws-or {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: calc((var(--top) + var(--bot)) / 2);
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 6px 18px rgb(var(--shadow-rgb) / 0.35);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition: left 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Under the two: what both download, the folders it makes, and a word about the place. */
+.welcome-facts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 18px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.welcome-facts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.welcome-facts > span > svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--accent);
+}
+
+/* Not in a folder of its own (a drive's root, the Desktop…): a line of its own. */
+.welcome-facts > .warn {
+  flex-basis: 100%;
+  justify-content: center;
+  align-items: flex-start;
+  color: var(--warn);
+}
+
+.welcome-facts > .warn > svg {
+  margin-top: 2px;
+  color: var(--warn);
+}
+
+/* Narrow: one above the other, no cut. Only when there's no room for the cut: DropLaunch's window
+   is at least 640 wide, so a small screen with big scaling, or the website's demo on a phone. */
+@media (max-width: 600px) {
+  .welcome-split {
+    height: auto;
+    display: grid;
+  }
+
+  .ws-half {
+    position: relative;
+    clip-path: none;
+    overflow: hidden;
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    padding: 20px;
+  }
+
+  .ws-right {
+    border-top: 1px solid var(--line-strong);
+  }
+
+  .ws-content,
+  .ws-left .ws-go {
+    position: static;
+    width: auto;
+  }
+
+  .ws-right > .welcome-icon {
+    position: static;
+  }
+
+  .ws-right .ws-content {
+    justify-items: start;
+    text-align: left;
+  }
+
+  .ws-right .ws-facts {
+    justify-items: start;
+  }
+
+  .ws-right .ws-facts > span {
+    flex-direction: row-reverse;
+  }
+
+  .ws-seam,
+  .ws-or {
+    display: none;
   }
 }
 
@@ -4545,35 +4819,6 @@ body.resizing-x * {
   }
 }
 
-/* More options in a narrow window (sooner with Update DropLaunch): the name gives way (the logo
-   stays), then the tabs show only their icons (their words stay for screen readers). */
-@media (max-width: 1000px) {
-  body:not(.simple):has(#btn-update:not([hidden])) .brand-name {
-    display: none;
-  }
-}
-
-@media (max-width: 700px) {
-  body:not(.simple) .brand-name {
-    display: none;
-  }
-}
-
-@media (max-width: 800px) {
-  body:not(.simple):has(#btn-update:not([hidden])) .tabs button {
-    padding: 0 12px;
-  }
-
-  body:not(.simple):has(#btn-update:not([hidden])) .tabs button > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
 /* ---------- Server files page: the Rust game, DropLaunch itself ---------- */
 .game-body {
   display: grid;
@@ -4595,34 +4840,35 @@ body.resizing-x * {
   white-space: nowrap;
 }
 
-/* When the top bar runs out of room: the status pills say only what they're about (the dot says
-   how it is), then More options becomes an icon. Update DropLaunch keeps its words. */
+/* The simple view's top bar (no tabs) when it runs out of room: the status pills say only what
+   they're about (the dot says how it is), then More options becomes an icon. Update DropLaunch
+   keeps its words. (With more options the top bar makes room itself: see the tabs' fit steps.) */
 @media (max-width: 1000px) {
-  .status-group .pill[data-short] span {
+  body.simple .status-group .pill[data-short] span {
     display: none;
   }
 
-  .status-group .pill[data-short]::after {
+  body.simple .status-group .pill[data-short]::after {
     content: attr(data-short);
   }
 }
 
 @media (max-width: 1400px) {
-  body:has(#btn-update:not([hidden])) .status-group .pill[data-short] span {
+  body.simple:has(#btn-update:not([hidden])) .status-group .pill[data-short] span {
     display: none;
   }
 
-  body:has(#btn-update:not([hidden])) .status-group .pill[data-short]::after {
+  body.simple:has(#btn-update:not([hidden])) .status-group .pill[data-short]::after {
     content: attr(data-short);
   }
 }
 
 @media (max-width: 1240px) {
-  body:has(#btn-update:not([hidden])) .view-toggle span {
+  body.simple:has(#btn-update:not([hidden])) .view-toggle span {
     display: none;
   }
 
-  body:has(#btn-update:not([hidden])) .view-toggle {
+  body.simple:has(#btn-update:not([hidden])) .view-toggle {
     padding: 0 9px;
   }
 }
@@ -9345,6 +9591,21 @@ body.simple .addon-card {
 
 .addon-file {
   overflow-wrap: anywhere;
+}
+
+/* Settings › Add-ons: one to download from DropLaunch's GitHub page (solid: it's offered, not lying
+ * around); one you have already is dimmed. Under the list: signed like updates, Look again. */
+.addon-online-row {
+  border-style: solid;
+}
+
+.addon-online-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 4px;
 }
 
 .addon-empty p {

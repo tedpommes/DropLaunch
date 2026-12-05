@@ -13,7 +13,12 @@ droplaunch.json
 /dev/
 /MAINTAINING.md
 /.claude/
-# add-ons being made stay on this PC: only the SDK, the guide and pack_addon.py go up
+# add-ons being made stay on this PC: the SDK, the guide, the examples, pack_addon.py and the add-ons
+# to download (addons/download: packed and signed, offered in Settings > Add-ons) go up
 /addons/*/
 !/addons/_sdk/
+!/addons/example/
+!/addons/procgen-start/
+!/addons/download/
 *.dladdon
+!/addons/download/*.dladdon

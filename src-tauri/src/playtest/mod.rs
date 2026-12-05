@@ -1280,13 +1280,18 @@ impl Playtest {
     /// The picture of the map the reports are for: the custom map's file, or the procedural map
     /// the server made.
     pub fn picture(&self) -> Result<Arc<mapview::Picture>, String> {
+        mapview::picture(&self.map_file()?)
+    }
+
+    /// The file of the map the reports are for: the custom map's, or the procedural map the
+    /// server made.
+    pub fn map_file(&self) -> Result<PathBuf, String> {
         let map = self.inner.locked().map.clone().ok_or_else(|| t!("bug.error.noMap"))?;
-        let file = match (&map.file, &map.identity_dir) {
-            (Some(file), _) => file.clone(),
-            (None, Some(dir)) => mapview::newest_map(dir).ok_or_else(|| t!("bug.error.notBuilt"))?,
-            (None, None) => return Err(t!("bug.error.whichMap")),
-        };
-        mapview::picture(&file)
+        match (&map.file, &map.identity_dir) {
+            (Some(file), _) => Ok(file.clone()),
+            (None, Some(dir)) => mapview::newest_map(dir).ok_or_else(|| t!("bug.error.notBuilt")),
+            (None, None) => Err(t!("bug.error.whichMap")),
+        }
     }
 }
 

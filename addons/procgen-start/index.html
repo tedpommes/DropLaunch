@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Start file maker</title>
+    <link rel="stylesheet" href="../_sdk/droplaunch.css" />
+    <link rel="stylesheet" href="maker.css" />
+    <script src="../_sdk/droplaunch.js"></script>
+    <script src="settings.js" defer crossorigin></script>
+    <script src="maker.js" defer crossorigin></script>
+  </head>
+  <body>
+    <div class="app" id="app" hidden>
+      <div class="form" id="form"></div>
+
+      <aside class="dl-card preview">
+        <header class="phead">
+          <h3 data-t="file"></h3>
+          <span class="grow"></span>
+          <select class="dl-input made" id="made" data-t-title="made.title" hidden></select>
+        </header>
+        <label class="name-field">
+          <span data-t="file.name"></span>
+          <input class="dl-input" id="file-name" data-t-placeholder="file.name.placeholder" data-t-title="file.name.title" maxlength="60" spellcheck="false" />
+        </label>
+        <div class="saved-as" id="saved-as"></div>
+        <div class="summary" id="summary"></div>
+        <pre class="code" id="code"></pre>
+        <ul class="issues" id="issues" hidden></ul>
+        <div class="actions">
+          <button type="button" class="dl-btn primary" id="add" data-t="add" data-t-title="add.title"></button>
+          <button type="button" class="dl-btn" id="copy" data-t="copy" data-t-title="copy.title"></button>
+          <span class="grow"></span>
+          <button type="button" class="dl-btn ghost small" id="paste" data-t="paste" data-t-title="paste.hint"></button>
+          <button type="button" class="dl-btn ghost small" id="reset" data-t="reset"></button>
+        </div>
+        <p class="status" id="status" role="status" hidden></p>
+        <p class="note warn" id="old" data-t="add.old" hidden></p>
+        <p class="note" data-t="note"></p>
+      </aside>
+    </div>
+  </body>
+</html>

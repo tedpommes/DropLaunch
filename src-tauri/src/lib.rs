@@ -1,3 +1,4 @@
+pub mod addonlist;
 pub mod addons;
 pub mod advanced;
 pub mod appdata;
@@ -230,6 +231,9 @@ pub fn run() {
             commands::addons_list,
             commands::addons_check,
             commands::addon_install,
+            commands::addons_online,
+            commands::addon_download,
+            commands::addon_download_clear,
             commands::addon_remove,
             commands::addon_set_on,
             commands::addon_hide,

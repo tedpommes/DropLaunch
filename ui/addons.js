@@ -24,10 +24,12 @@ const PERMISSION_TEXTS = {
   rcon: ["addons.perm.rcon", "addons.permShort.rcon"],
   kits: ["addons.perm.kits", "addons.permShort.kits"],
   "maps:read": ["addons.perm.maps.read", "addons.permShort.maps.read"],
+  "maps:pictures": ["addons.perm.maps.pictures", "addons.permShort.maps.pictures"],
   "reports:read": ["addons.perm.reports.read", "addons.permShort.reports.read"],
   "reports:write": ["addons.perm.reports.write", "addons.permShort.reports.write"],
   "configs:read": ["addons.perm.configs.read", "addons.permShort.configs.read"],
   "configs:write": ["addons.perm.configs.write", "addons.permShort.configs.write"],
+  "startfiles:write": ["addons.perm.startfiles.write", "addons.permShort.startfiles.write"],
   network: ["addons.perm.network", "addons.permShort.network"],
 };
 /** Ones that can change things on the server or reach out: shown first and marked. */
@@ -406,9 +408,19 @@ export function initAddons(ctx) {
         // The add-on's other pages (a tab and its card) hear what one of them saved.
         if (name === "storage.set" || name === "storage.remove") changedStorage(addon, part, { [text("key", 200)]: name === "storage.set" ? (args.value ?? null) : null });
         else if (name === "storage.setMany" && args.entries && typeof args.entries === "object") changedStorage(addon, part, args.entries);
+        else if (name === "startfiles.add" && value?.name) startFileAdded(addon, value);
         return value;
       }
     }
+  }
+
+  /**
+   * A start file an add-on added: the map list shows it, and DropLaunch says so itself (a click
+   * shows it there), so nothing lands in the list unseen.
+   */
+  function startFileAdded(addon, added) {
+    ctx.maps?.reload();
+    toast(t(added.replaced ? "addons.startFile.replaced" : "addons.startFile.added", { addon: addon.name, name: added.name }), "ok", () => ctx.maps?.showPreset(added.name));
   }
 
   /** Each saved key, to the add-on's pages other than the one that saved it. */
@@ -495,10 +507,12 @@ export function initAddons(ctx) {
   window.__TAURI__.event.listen("playtest", (e) => {
     const view = e.payload;
     if (![...running.values()].some((r) => has(r.addon, "reports:read"))) return;
-    const now = JSON.stringify([view?.map?.key ?? null, view?.reports ?? []]);
+    // Like reports.list: the map, its reports, and its size, grid and monuments once known.
+    const data = { map: view?.map ?? null, reports: view?.reports ?? [], size: view?.size ?? null, grid: view?.grid ?? null, monuments: view?.monuments ?? [] };
+    const now = JSON.stringify(data);
     if (now === reportsSent) return;
     reportsSent = now;
-    broadcast("reports", { map: view?.map ?? null, reports: view?.reports ?? [] }, "reports:read");
+    broadcast("reports", data, "reports:read");
   });
 
   // ---------------------------------------------------------------- adding one

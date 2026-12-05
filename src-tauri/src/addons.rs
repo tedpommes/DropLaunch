@@ -38,6 +38,8 @@ const OFF_FILE: &str = "off.json";
 /// A .dladdon: at most this many files and bytes unpacked.
 const MAX_FILES: usize = 2000;
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
+/// A .dladdon downloaded from the add-on list: at most this big.
+pub const MAX_DOWNLOAD: u64 = MAX_BYTES;
 /// What one add-on may save.
 const MAX_STORAGE: usize = 4 * 1024 * 1024;
 /// One file served: at most this big.
@@ -68,9 +70,9 @@ const SDK_CSS: &str = include_str!("../../addons/_sdk/droplaunch.css");
 
 /// What an add-on can ask for. Anything else in addon.json is refused (a typo shouldn't pass
 /// silently, and a permission a newer DropLaunch knows means it needs that one).
-pub const PERMISSIONS: [&str; 11] = ["server:read", "server:control", "console:read", "rcon", "kits", "maps:read", "reports:read", "reports:write", "configs:read", "configs:write", "network"];
+pub const PERMISSIONS: [&str; 13] = ["server:read", "server:control", "console:read", "rcon", "kits", "maps:read", "maps:pictures", "reports:read", "reports:write", "configs:read", "configs:write", "startfiles:write", "network"];
 /// Icons a tab or card may have (ui/index.html's symbols); anything else gets the puzzle piece.
-const ICONS: [&str; 18] = [
+pub const ICONS: [&str; 18] = [
     "terminal", "users", "wrench", "server", "map", "star", "shield", "bell", "sliders", "gift", "bug", "globe", "flask", "history", "search", "info", "puzzle", "bulb",
 ];
 
@@ -190,6 +192,15 @@ fn valid_origin(origin: &str) -> bool {
 
 fn valid_host(host: &str) -> bool {
     !host.is_empty() && host.len() <= 253 && host.contains('.') && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+}
+
+/// The DropLaunch version an add-on needs (addon.json's "droplaunch", like ">=2.1.1") when this
+/// one is older; None when this one will do (or it doesn't say).
+pub fn needs_newer(droplaunch: Option<&str>) -> Option<String> {
+    let needed = droplaunch.map(str::trim).filter(|v| !v.is_empty())?;
+    let parts = version_parts(needed)?;
+    let have = version_parts(env!("CARGO_PKG_VERSION"))?;
+    (have < parts).then(|| needed.trim_start_matches(">=").trim().to_string())
 }
 
 /// addon.json read and checked; what's off is said in plain words.
@@ -416,6 +427,11 @@ fn zip_manifest(file: &Path) -> Result<(Manifest, String), String> {
     Ok((parse_manifest(&text)?, prefix))
 }
 
+/// A .dladdon's addon.json, checked (the release tool lists add-ons to download by it).
+pub fn read_dladdon(file: &Path) -> Result<Manifest, String> {
+    zip_manifest(file).map(|(manifest, _)| manifest)
+}
+
 /// What's being added, before it's added: the install dialog shows it.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -492,7 +508,7 @@ fn hidden_key(file: &Path) -> Option<String> {
 
 /// Is `found` (from a file) worth offering over what's there: not there yet, or a newer version.
 /// Versions that aren't numbers: offered when they differ.
-fn worth_offering(found: &str, installed: &str) -> bool {
+pub fn worth_offering(found: &str, installed: &str) -> bool {
     match (version_parts(found), version_parts(installed)) {
         (Some(new), Some(old)) => new > old,
         _ => found != installed,

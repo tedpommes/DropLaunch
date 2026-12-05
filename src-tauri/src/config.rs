@@ -27,6 +27,9 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// The window's own storage in the data folder (WebView2's user data: what the UI keeps in the
 /// browser storage, its cache).
 pub const WEBVIEW_DIR: &str = "WebView";
+/// Where DropLaunch's save dialogs start (a language file, a theme, a bug report page), so what
+/// you save doesn't end up next to the exe.
+pub const SAVED_DIR: &str = "Saved files";
 /// Older versions: the settings next to the exe.
 pub const LEGACY_FILE: &str = "droplaunch.json";
 

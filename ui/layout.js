@@ -390,5 +390,69 @@ export function initLayout(ctx) {
     true,
   );
 
-  return { apply, setMaximized, maximized: () => maximized, fit: scheduleFit };
+  // ---------------------------------------------------------------- the top bar
+  // Add-ons add tabs, so whether they fit depends on more than the window's width: after each
+  // change the top bar takes the first step (styles.css: fit-1 to fit-6) at which the tabs fit
+  // between the logo and the buttons, without wrapping or sliding under the logo.
+  const bar = document.querySelector(".topbar");
+  const tabs = bar.querySelector(".tabs");
+  const STEPS = ["fit-1", "fit-2", "fit-3", "fit-4", "fit-5", "fit-6"];
+  const ICONS_ONLY = 4;
+  const SCROLLS = 6;
+  const tooTight = () => (tabs.offsetParent !== null && tabs.scrollWidth > tabs.clientWidth + 1) || bar.scrollWidth > bar.clientWidth + 1;
+
+  // What the room depends on: the pills are drawn again on every server update, mostly the same.
+  let fitted = "";
+  function fitTopbar(force = false) {
+    const now = `${window.innerWidth}|${document.body.classList.contains("simple")}|${bar.innerHTML}`;
+    if (now === fitted && !force) return;
+    bar.classList.remove(...STEPS);
+    let step = 0;
+    while (step < STEPS.length && tooTight()) bar.classList.add(STEPS[step++]);
+    // Icons only: each tab's name as its tooltip (add-on tabs have their own).
+    for (const tab of tabs.querySelectorAll("button")) {
+      if (step >= ICONS_ONLY && !tab.title) {
+        tab.title = tab.querySelector("span")?.textContent ?? "";
+        tab.dataset.fitTitle = "";
+      } else if (step < ICONS_ONLY && "fitTitle" in tab.dataset) {
+        tab.removeAttribute("title");
+        delete tab.dataset.fitTitle;
+      }
+    }
+    if (step >= SCROLLS) tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    fitted = `${window.innerWidth}|${document.body.classList.contains("simple")}|${bar.innerHTML}`;
+  }
+
+  let barQueued = false;
+  let barForced = false;
+  function scheduleTopbar(force = false) {
+    barForced ||= force === true;
+    if (barQueued) return;
+    barQueued = true;
+    requestAnimationFrame(() => {
+      barQueued = false;
+      fitTopbar(barForced);
+      barForced = false;
+    });
+  }
+  // Tabs coming and going (add-ons), their words (another language), Update DropLaunch showing,
+  // another tab chosen (scrolled into view), the simple view. The steps' own classes and
+  // tooltips aren't watched.
+  new MutationObserver(() => scheduleTopbar()).observe(bar, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-selected", "data-short"] });
+  new MutationObserver(() => scheduleTopbar()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  window.addEventListener("resize", () => scheduleTopbar());
+  // The fonts change the words' widths, not the top bar's text.
+  document.fonts?.ready.then(() => scheduleTopbar(true));
+  tabs.addEventListener(
+    "wheel",
+    (e) => {
+      if (!bar.classList.contains(STEPS[SCROLLS - 1]) || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      tabs.scrollLeft += e.deltaY;
+      e.preventDefault();
+    },
+    { passive: false },
+  );
+  scheduleTopbar();
+
+  return { apply, setMaximized, maximized: () => maximized, fit: scheduleFit, fitTopbar: scheduleTopbar };
 }

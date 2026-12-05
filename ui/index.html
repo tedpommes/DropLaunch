@@ -489,32 +489,59 @@
       </div>
     </div>
 
-    <!-- First start: what DropLaunch does, then setup -->
+    <!-- First start: set up a local Rust server, or test custom maps. Both set up the same server;
+         the choice sets the setup window's options (the map ones on for testing maps). -->
     <div class="overlay" id="welcome" hidden>
-      <div class="setup welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <!-- tabindex -1 with data-focus: the dialog itself takes the focus when it opens, not the first
+           choice (which would look picked before anything is pointed at); Tab goes to the choices. -->
+      <div class="setup welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" tabindex="-1" data-focus="dialog">
         <div class="setup-hero">
           <img src="logo.png" alt="" class="setup-logo" />
           <div>
             <h2 id="welcome-title" data-t="welcome.title"></h2>
-            <p data-t="welcome.sub"></p>
+            <p data-t="welcome.ask"></p>
           </div>
         </div>
-        <button class="welcome-card" id="welcome-host">
-          <span class="welcome-art" aria-hidden="true"><svg><use href="#i-server" /></svg></span>
-          <span class="welcome-icon"><svg><use href="#i-server" /></svg></span>
-          <span class="welcome-content">
-            <strong data-t="welcome.setUp"></strong>
-            <!-- The downloads say whether there's room for them (app.js, renderWelcome) -->
-            <span class="welcome-facts">
-              <span id="welcome-steamcmd"><svg><use href="#i-download" /></svg><span data-t="welcome.steamcmd"></span></span>
-              <span id="welcome-server"><svg><use href="#i-download" /></svg><span></span></span>
-              <!-- The folders it makes, and a word when it isn't in a folder of its own -->
-              <span id="welcome-folders" hidden></span>
-              <span id="welcome-place" class="warn" hidden></span>
+        <!-- Two halves split by a diagonal (one above the other when narrow): the hovered one grows
+             a little. Where a half sits is .ws-left/.ws-right, its colour .ws-maps/.ws-host. -->
+        <div class="welcome-split">
+          <button class="ws-half ws-left ws-maps" id="welcome-maps">
+            <span class="ws-art" aria-hidden="true"><svg><use href="#i-map" /></svg></span>
+            <span class="ws-content">
+              <span class="welcome-icon"><svg><use href="#i-map" /></svg></span>
+              <strong data-t="welcome.maps"></strong>
+              <span class="ws-text" data-t="welcome.maps.text"></span>
+              <span class="ws-facts">
+                <span><svg><use href="#i-check" /></svg><span data-t="welcome.maps.fact1"></span></span>
+                <span><svg><use href="#i-check" /></svg><span data-t="welcome.maps.fact2"></span></span>
+              </span>
             </span>
-          </span>
-          <span class="welcome-go"><span data-t="welcome.go"></span><svg><use href="#i-arrow-right" /></svg></span>
-        </button>
+            <span class="ws-go"><span data-t="welcome.go"></span><svg><use href="#i-arrow-right" /></svg></span>
+          </button>
+          <button class="ws-half ws-right ws-host" id="welcome-host">
+            <span class="ws-art" aria-hidden="true"><svg><use href="#i-server" /></svg></span>
+            <span class="welcome-icon"><svg><use href="#i-server" /></svg></span>
+            <span class="ws-content">
+              <strong data-t="welcome.local"></strong>
+              <span class="ws-text" data-t="welcome.local.text"></span>
+              <span class="ws-facts">
+                <span><span data-t="welcome.local.fact1"></span><svg><use href="#i-check" /></svg></span>
+                <span><span data-t="welcome.local.fact2"></span><svg><use href="#i-check" /></svg></span>
+              </span>
+              <span class="ws-go"><span data-t="welcome.go"></span><svg><use href="#i-arrow-right" /></svg></span>
+            </span>
+          </button>
+          <span class="ws-seam" aria-hidden="true"></span>
+          <span class="ws-or" aria-hidden="true" data-t="welcome.or"></span>
+        </div>
+        <!-- What both download, their size green or red (app.js, renderWelcome); the folders it makes,
+             and a word when it isn't in a folder of its own -->
+        <div class="welcome-facts">
+          <span id="welcome-steamcmd"><svg><use href="#i-download" /></svg><span data-t="welcome.steamcmd"></span></span>
+          <span id="welcome-server"><svg><use href="#i-download" /></svg><span></span></span>
+          <span id="welcome-folders" hidden></span>
+          <span id="welcome-place" class="warn" hidden></span>
+        </div>
         <label class="check welcome-guide">
           <input type="checkbox" id="welcome-guide" checked />
           <span class="box"><svg><use href="#i-check" /></svg></span>

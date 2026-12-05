@@ -276,14 +276,16 @@ const visibleTips = () => [...document.querySelectorAll(".guide-tip")].filter((t
 /**
  * A window that just came up: once its own code had its turn (most focus their main button
  * themselves), the focus is in it or in a guide tip, or its first control gets it. So a keyboard
- * user doesn't need a Tab first, and a screen reader starts in it.
+ * user doesn't need a Tab first, and a screen reader starts in it. One with data-focus="dialog"
+ * (and tabindex="-1") takes it itself: its controls are choices, and a focused first one would
+ * look picked (the welcome).
  */
 function focusShown(dialog) {
   setTimeout(() => {
     if (shownDialogs().at(-1) !== dialog) return; // closed again, or another came over it
     const at = document.activeElement;
     if ([dialog, ...visibleTips()].some((area) => area.contains(at))) return;
-    focusables(dialog)[0]?.focus({ preventScroll: true });
+    (dialog.dataset.focus === "dialog" ? dialog : focusables(dialog)[0])?.focus({ preventScroll: true });
   });
 }
 
@@ -317,7 +319,8 @@ document.addEventListener("keydown", (e) => {
   const inside = [top, ...tips].some((area) => area.contains(at));
   if (!items.length) return e.preventDefault();
   const [first, last] = [items[0], items.at(-1)];
-  if (!inside || (!e.shiftKey && at === last) || (e.shiftKey && at === first)) {
+  // On the window itself (data-focus="dialog"): Tab to its first control, Shift+Tab to its last.
+  if (!inside || at === top || (!e.shiftKey && at === last) || (e.shiftKey && at === first)) {
     e.preventDefault();
     (e.shiftKey ? last : first).focus();
   }

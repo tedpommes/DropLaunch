@@ -1,0 +1,11 @@
+{
+  "id": "example",
+  "name": "Example: who's on",
+  "version": "1.0.0",
+  "author": "DropLaunch",
+  "description": "A card in More options with the server's state and who's on. Copy the folder to start an add-on of your own.",
+  "droplaunch": ">=2.1.0",
+  "api": 1,
+  "permissions": ["server:read"],
+  "ui": [{ "kind": "card", "title": "Who's on", "page": "card.html", "icon": "users", "height": 220 }]
+}

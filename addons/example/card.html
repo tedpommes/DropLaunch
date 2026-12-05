@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../_sdk/droplaunch.css" />
+    <style>
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .head b {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text-strong);
+      }
+      .count {
+        color: var(--muted);
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 4px;
+      }
+      li {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 5px 8px;
+        border-radius: 7px;
+        background: var(--inset);
+      }
+      li span {
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+    <script src="../_sdk/droplaunch.js"></script>
+    <script src="card.js" defer crossorigin></script>
+  </head>
+  <body>
+    <div id="server" hidden>
+      <div class="head"><b id="title"></b><span class="dl-badge" id="phase"></span></div>
+      <div class="count" id="count"></div>
+      <ul id="players"></ul>
+      <p class="dl-empty" id="nobody" data-t="nobody" hidden></p>
+    </div>
+    <p class="dl-empty" id="none" data-t="noServer"></p>
+  </body>
+</html>

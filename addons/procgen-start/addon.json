@@ -1,0 +1,11 @@
+{
+  "id": "procgen-start",
+  "name": "Start file maker",
+  "version": "1.0.3",
+  "author": "DropLaunch",
+  "description": "Make a start file for a procedural map: the map, the server, gameplay and the world in groups, any other setting Rust has on top, and a preview of the file. Add it to your map list and start it from there, or copy it.",
+  "droplaunch": ">=2.1.1",
+  "api": 1,
+  "permissions": ["startfiles:write"],
+  "ui": [{ "kind": "tab", "title": "Start file maker", "page": "index.html", "icon": "wrench" }]
+}

@@ -1,0 +1,597 @@
+/* Start file maker: the settings on the left, the file on the right (stacked when narrow). */
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 430px);
+  gap: 14px;
+  height: 100%;
+  padding: 14px 16px;
+  box-sizing: border-box;
+}
+
+.app[hidden] {
+  display: none;
+}
+
+.grow {
+  flex: 1;
+}
+
+/* ---------- the settings ---------- */
+.form {
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 6px;
+  scrollbar-gutter: stable;
+}
+
+.intro h2 {
+  margin: 0 0 2px;
+  font-size: 17px;
+}
+
+.intro p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+/* Each card has a colour of its own, kept quiet: its icon, a faint wash at its top, its edge, and
+ * the dot on a setting that goes in the file. Lighter colours on a dark theme, deeper on a light one. */
+.group {
+  --tone-rgb: var(--accent-rgb);
+  background-image: linear-gradient(rgb(var(--tone-rgb) / 0.07), transparent 64px);
+  box-shadow: inset 3px 0 0 rgb(var(--tone-rgb) / 0.55);
+}
+
+.group[data-group="map"] {
+  --tone-rgb: 82 186 168;
+}
+
+.group[data-group="server"] {
+  --tone-rgb: 122 155 232;
+}
+
+.group[data-group="gameplay"] {
+  --tone-rgb: 228 156 92;
+}
+
+.group[data-group="world"] {
+  --tone-rgb: 132 194 108;
+}
+
+.group[data-group="more"] {
+  --tone-rgb: 172 142 228;
+}
+
+:root[data-mode="light"] .group[data-group="map"] {
+  --tone-rgb: 22 132 116;
+}
+
+:root[data-mode="light"] .group[data-group="server"] {
+  --tone-rgb: 58 96 200;
+}
+
+:root[data-mode="light"] .group[data-group="gameplay"] {
+  --tone-rgb: 190 102 30;
+}
+
+:root[data-mode="light"] .group[data-group="world"] {
+  --tone-rgb: 62 138 44;
+}
+
+:root[data-mode="light"] .group[data-group="more"] {
+  --tone-rgb: 116 80 196;
+}
+
+.group > header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.group-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgb(var(--tone-rgb) / 0.16);
+  color: rgb(var(--tone-rgb));
+}
+
+svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.group h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.blurb {
+  margin: 1px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 9px 2px;
+  border-top: 1px solid var(--line);
+}
+
+.rows > .row:first-child {
+  border-top: 0;
+}
+
+.row.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.label {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--text-strong);
+}
+
+/* A setting that goes in the file (it differs from Rust's own). */
+.row.changed .label > span:first-child::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 0 1px 7px;
+  border-radius: 50%;
+  background: rgb(var(--tone-rgb));
+  vertical-align: middle;
+}
+
+.name {
+  font: 11px var(--mono);
+  color: var(--faint);
+}
+
+.help {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: end;
+}
+
+.row.wide .control {
+  justify-self: stretch;
+}
+
+.row.wide .control > .text {
+  flex: 1;
+}
+
+.control .text {
+  width: 230px;
+}
+
+.control textarea.text {
+  min-height: 50px;
+}
+
+.control .num {
+  width: 110px;
+}
+
+/* A dropdown's text closer to its edge (Windows adds its own room). */
+select.dl-input {
+  padding-left: 6px;
+}
+
+/* Just added: a short glow, so you see where it went. */
+.row.new {
+  border-radius: 6px;
+  animation: arrived 1.6s ease-out;
+}
+
+@keyframes arrived {
+  from {
+    background: rgb(var(--tone-rgb) / 0.2);
+  }
+
+  to {
+    background: transparent;
+  }
+}
+
+.control .seed {
+  width: 140px;
+}
+
+.row.own .label > span:first-child {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.row.own .name {
+  display: none;
+}
+
+/* The map type and its note. */
+.row.wide .control:has(.dl-tabs) {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.level-help {
+  margin: 0;
+}
+
+/* The size: a slider, its number, and three sizes to pick. */
+.control.size {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.size-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.size-range {
+  flex: 1;
+  min-width: 160px;
+  accent-color: var(--accent);
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--muted);
+  font: 12px/1 var(--font);
+  cursor: pointer;
+}
+
+.chip b {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.chip:hover {
+  background: rgb(var(--overlay-rgb) / 0.06);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: transparent;
+  background: rgb(var(--accent-rgb) / 0.2);
+  color: var(--text-strong);
+}
+
+.size-info {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* A switch for on/off. */
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.switch .track {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 99px;
+  background: rgb(var(--overlay-rgb) / 0.16);
+  transition: background 0.15s;
+}
+
+.switch .track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-strong);
+  transition: transform 0.15s;
+}
+
+.switch input:checked + .track {
+  background: var(--accent);
+}
+
+.switch input:checked + .track::after {
+  transform: translateX(16px);
+  background: var(--on-accent);
+}
+
+.switch input:focus-visible + .track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: rgb(var(--danger-rgb) / 0.15);
+  color: var(--danger);
+}
+
+/* More settings for a card, to pick from. */
+.more-btn {
+  margin-top: 6px;
+}
+
+.more-btn svg {
+  color: rgb(var(--tone-rgb));
+}
+
+.more-btn[aria-expanded="true"] svg {
+  transform: rotate(45deg);
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.picker[hidden] {
+  display: none;
+}
+
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--inset);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick:hover,
+.pick:focus-visible {
+  border-color: rgb(var(--tone-rgb) / 0.7);
+  outline: none;
+}
+
+.pick b {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.pick code {
+  font: 11px var(--mono);
+  color: var(--faint);
+}
+
+.pick small {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+/* Your own settings: what you added, then the line to add one. */
+.own-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.own-name {
+  flex: 2 1 200px;
+  font-family: var(--mono);
+}
+
+.own-value {
+  flex: 1 1 120px;
+}
+
+.problem {
+  margin: 6px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+/* ---------- the file ---------- */
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.phead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.phead h3 {
+  margin: 0;
+}
+
+.made {
+  max-width: 190px;
+  height: 28px;
+}
+
+.name-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* The server folder and the file, a line each. */
+.saved-as {
+  margin-top: -4px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--faint);
+  font: 11.5px var(--mono);
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.code {
+  flex: 1;
+  min-height: 160px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--console);
+  color: var(--text);
+  font: 12px/1.6 var(--mono);
+  white-space: pre;
+}
+
+/* Notes wrap, under their own start. */
+.code .rem {
+  color: var(--faint);
+  white-space: pre-wrap;
+  padding-left: 4ch;
+  text-indent: -4ch;
+}
+
+.code .arg {
+  color: var(--accent);
+}
+
+.code .val {
+  color: var(--text-strong);
+}
+
+.issues {
+  margin: 0;
+  padding: 8px 10px 8px 26px;
+  border-radius: 8px;
+  background: rgb(var(--warn-rgb) / 0.12);
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.issues[hidden] {
+  display: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.status {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.status.ok {
+  color: var(--ok);
+}
+
+.status.error {
+  color: var(--danger);
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.note.warn {
+  color: var(--warn);
+}
+
+/* Narrow: the file under the settings, the page scrolls. */
+@media (max-width: 860px) {
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+
+  .form {
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .code {
+    max-height: 420px;
+  }
+}

@@ -7,6 +7,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::addonlist;
 use crate::advanced::{self, Advanced, Link};
 use crate::client::{self, CacheInfo, Cleaned};
 use crate::concmd;
@@ -129,6 +130,13 @@ impl AppState {
 
     pub fn data_dir(&self) -> PathBuf {
         self.store.locked().data.clone()
+    }
+
+    /// Where a save dialog starts: the data folder's Saved files (made when it isn't there yet).
+    fn saved_dir(&self) -> PathBuf {
+        let dir = self.data_dir().join(crate::config::SAVED_DIR);
+        let _ = std::fs::create_dir_all(&dir);
+        dir
     }
 
     /// The window's storage (WebView2's user data), in the data folder.
@@ -364,6 +372,7 @@ struct AdvancedDefaults {
     carbon_url: &'static str,
     oxide_url: &'static str,
     rustedit_url: &'static str,
+    addons_url: &'static str,
     ready_text: &'static str,
     rcon_text: &'static str,
 }
@@ -375,6 +384,7 @@ impl AdvancedDefaults {
             carbon_url: Link::Carbon.default_url(),
             oxide_url: Link::Oxide.default_url(),
             rustedit_url: Link::Rustedit.default_url(),
+            addons_url: Link::Addons.default_url(),
             ready_text: "Server startup complete",
             rcon_text: "WebSocket RCON Started",
         }
@@ -657,6 +667,7 @@ pub struct AdvancedPatch {
     carbon_url: Option<String>,
     oxide_url: Option<String>,
     rustedit_url: Option<String>,
+    addons_url: Option<String>,
     ready_text: Option<String>,
     rcon_text: Option<String>,
     start_args: Option<String>,
@@ -676,12 +687,13 @@ struct AdvancedChange {
 fn patched_advanced(store: &ConfigStore, patch: &AdvancedPatch) -> CmdResult<(Advanced, AdvancedChange)> {
     let mut next = store.config.advanced.clone();
     let mut change = AdvancedChange::default();
-    let links = [(Link::Steamcmd, &patch.steamcmd_url), (Link::Carbon, &patch.carbon_url), (Link::Oxide, &patch.oxide_url), (Link::Rustedit, &patch.rustedit_url)];
+    let links = [(Link::Steamcmd, &patch.steamcmd_url), (Link::Carbon, &patch.carbon_url), (Link::Oxide, &patch.oxide_url), (Link::Rustedit, &patch.rustedit_url), (Link::Addons, &patch.addons_url)];
     for (link, value) in links {
         if let Some(value) = value {
             // DropLaunch's own link given: none of yours.
             let url = advanced::check_url(value)?.filter(|u| u != link.default_url());
-            change.links |= *link.slot(&mut next) != url;
+            // (The update .bat files don't download add-ons.)
+            change.links |= link != Link::Addons && *link.slot(&mut next) != url;
             *link.slot(&mut next) = url;
         }
     }
@@ -1711,11 +1723,12 @@ pub async fn open_languages_folder(state: State<'_, AppState>) -> CmdResult<()> 
 
 /// DropLaunch's English texts as a language file, to start a translation from. None: cancelled.
 #[tauri::command]
-pub async fn export_language(app: AppHandle) -> CmdResult<Option<String>> {
+pub async fn export_language(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Option<String>> {
     let Some(path) = app
         .dialog()
         .file()
         .set_title(t!("lang.export.dialog"))
+        .set_directory(state.saved_dir())
         .set_file_name("DropLaunch-English.json")
         .add_filter(t!("lang.export.filter"), &["json"])
         .blocking_save_file()
@@ -1829,6 +1842,7 @@ pub async fn save_theme(app: AppHandle, state: State<'_, AppState>, id: String) 
         .dialog()
         .file()
         .set_title(t!("theme.save.dialog"))
+        .set_directory(state.saved_dir())
         .set_file_name(format!("DropLaunch theme - {}.json", picked.name.replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "")))
         .add_filter(t!("theme.save.filter"), &["json"])
         .blocking_save_file()
@@ -2039,12 +2053,13 @@ pub async fn playtest_set_enabled(state: State<'_, AppState>, on: bool) -> CmdRe
 
 /// Save the report page the UI made (one HTML file with everything in it). None: cancelled.
 #[tauri::command]
-pub async fn playtest_save_report(app: AppHandle, html: String, name: String) -> CmdResult<Option<String>> {
+pub async fn playtest_save_report(app: AppHandle, state: State<'_, AppState>, html: String, name: String) -> CmdResult<Option<String>> {
     let name: String = name.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect();
     let Some(path) = app
         .dialog()
         .file()
         .set_title(t!("playtest.export.dialog"))
+        .set_directory(state.saved_dir())
         .set_file_name(format!("{name}.html"))
         .add_filter(t!("playtest.export.filter"), &["html"])
         .blocking_save_file()
@@ -2613,6 +2628,28 @@ pub async fn addons_check(state: State<'_, AppState>, paths: Vec<String>) -> Cmd
     .map_err(|e| e.to_string())
 }
 
+/// The add-ons on DropLaunch's GitHub page: asked for again when `fresh` (only when Settings →
+/// Add-ons asks), else as last read, with what you have now.
+#[tauri::command]
+pub async fn addons_online(state: State<'_, AppState>, fresh: bool) -> CmdResult<addonlist::Offer> {
+    let data = state.data_dir();
+    tauri::async_runtime::spawn_blocking(move || addonlist::fetch(&data, fresh)).await.map_err(|e| e.to_string())?
+}
+
+/// Download one of those and check it: what it is, for the add-on dialog.
+#[tauri::command]
+pub async fn addon_download(state: State<'_, AppState>, id: String) -> CmdResult<addons::Inspected> {
+    let data = state.data_dir();
+    tauri::async_runtime::spawn_blocking(move || addonlist::download(&data, &id)).await.map_err(|e| e.to_string())?
+}
+
+/// The downloaded file is added (or wasn't wanted): it goes.
+#[tauri::command]
+pub async fn addon_download_clear(state: State<'_, AppState>) -> CmdResult<()> {
+    let data = state.data_dir();
+    tauri::async_runtime::spawn_blocking(move || addonlist::clear(&data)).await.map_err(|e| e.to_string())
+}
+
 /// Add an add-on (after its dialog): unpacked, or a folder used where it is; turned on.
 #[tauri::command]
 pub async fn addon_install(state: State<'_, AppState>, path: String) -> CmdResult<addons::Addon> {
@@ -2633,7 +2670,7 @@ pub async fn addon_set_on(state: State<'_, AppState>, id: String, on: bool) -> C
 
 /// Every call an add-on can make here (ui/addons.js adds the window's own, `ui.*`): what
 /// `droplaunch.has` answers from. Each one has its permission in `addon_permission`.
-pub const ADDON_CALLS: [&str; 23] = [
+pub const ADDON_CALLS: [&str; 25] = [
     "app.info",
     "storage.get",
     "storage.set",
@@ -2650,6 +2687,7 @@ pub const ADDON_CALLS: [&str; 23] = [
     "kits.list",
     "kits.give",
     "maps.list",
+    "maps.picture",
     "reports.list",
     "reports.setFixed",
     "reports.teleport",
@@ -2657,11 +2695,12 @@ pub const ADDON_CALLS: [&str; 23] = [
     "configs.list",
     "configs.read",
     "configs.write",
+    "startfiles.add",
 ];
 
 /// Why an add-on's call failed: a code it can act on without reading the text, and the text (in
 /// DropLaunch's language) to show. denied | noServer | noPlugin | timeout | invalid | notFound |
-/// noCall | failed (the window adds busy and notInUse).
+/// exists | changed | noCall | failed (the window adds busy and notInUse).
 #[derive(Debug, Serialize, PartialEq)]
 pub struct AddonError {
     code: &'static str,
@@ -2678,7 +2717,7 @@ impl AddonError {
 impl From<String> for AddonError {
     fn from(message: String) -> Self {
         let is = |keys: &[&str]| keys.iter().any(|key| crate::lang::text(key, &[]) == message);
-        let code = if is(&["error.noServer", "error.consoleNotConnected", "error.consoleNotYet"]) {
+        let code = if is(&["error.noServer", "error.consoleNotConnected", "error.consoleNotYet", "bug.error.noMap"]) {
             "noServer"
         } else if is(&["error.noAnswer"]) {
             "timeout"
@@ -2726,10 +2765,12 @@ fn addon_permission(call: &str) -> Result<Option<&'static str>, AddonError> {
         "server.stop" | "server.restart" => Some("server:control"),
         "kits.list" | "kits.give" => Some("kits"),
         "maps.list" => Some("maps:read"),
+        "maps.picture" => Some("maps:pictures"),
         "reports.list" => Some("reports:read"),
         "reports.setFixed" | "reports.teleport" | "reports.delete" => Some("reports:write"),
         "configs.list" | "configs.read" => Some("configs:read"),
         "configs.write" => Some("configs:write"),
+        "startfiles.add" => Some("startfiles:write"),
         _ => return Err(AddonError::new("noCall", t!("addons.error.call", call))),
     })
 }
@@ -2810,10 +2851,31 @@ pub async fn addon_call(state: State<'_, AppState>, id: String, call: String, ar
             to_json(&kit_give(state, kit, players).await?)?
         }
         "maps.list" => to_json(&list_maps(state).await?)?,
-        // The bug reports of the map that runs (or ran last), as the Playtest page has them.
+        // A map's picture as a PNG: one in DropLaunch's map list (nothing else on the PC can be
+        // named), or the map on the server (left out).
+        "maps.picture" => {
+            let wanted = text("map");
+            let size = args.get("size").and_then(Value::as_u64).map(|s| s.min(u64::from(u32::MAX)) as u32);
+            let file = if wanted.is_empty() {
+                state.playtest.map_file()?
+            } else {
+                let list = list_maps(state.clone()).await?;
+                list.maps
+                    .iter()
+                    .chain(&list.watched)
+                    .chain(&list.history)
+                    .find(|m| startfile::same_path(Path::new(&m.path), Path::new(&wanted)))
+                    .map(|m| PathBuf::from(&m.path))
+                    .ok_or_else(|| AddonError::new("notFound", t!("addons.error.map", map = wanted)))?
+            };
+            let png = tauri::async_runtime::spawn_blocking(move || mapview::png(&file, size)).await.map_err(|e| e.to_string())??;
+            to_json(&*png)?
+        }
+        // The bug reports of the map that runs (or ran last), as the Playtest page has them, with
+        // what's known of that map: its size, Rust's grid on it and its monuments.
         "reports.list" => {
             let view = state.playtest.view();
-            serde_json::json!({ "map": view.map, "reports": view.reports })
+            serde_json::json!({ "map": view.map, "reports": view.reports, "size": view.size, "grid": view.grid, "monuments": view.monuments })
         }
         "reports.setFixed" => {
             let fixed = args.get("fixed").and_then(Value::as_bool).unwrap_or(true);
@@ -2865,6 +2927,27 @@ pub async fn addon_call(state: State<'_, AppState>, id: String, call: String, ar
             })
             .await
             .map_err(|e| e.to_string())??
+        }
+        // A procedural map's start file an add-on made (its text): kept like one dropped on
+        // DropLaunch, in Your start files, with the same checks when it starts (no owner, no ban,
+        // only plain values). One by that name is only replaced when the add-on says so.
+        "startfiles.add" => {
+            let body = text("text");
+            if body.len() as u64 > startfile::MAX_SCRIPT {
+                return Err(invalid(t!("addons.error.startFileBig")));
+            }
+            if startfile::use_of(&body) != Some(Use::Procgen) {
+                return Err(invalid(t!("addons.error.notProcgen")));
+            }
+            let name = startfile::made_name(&text("name"));
+            let data = state.data_dir();
+            let replaced = startfile::dropped_copy(&data, &name).is_file();
+            if replaced && args.get("replace").and_then(Value::as_bool) != Some(true) {
+                return Err(AddonError::new("exists", t!("addons.error.startFileExists", name)));
+            }
+            let (copy, usage) = startfile::keep_dropped(&data, &name, &body)?;
+            let kept = kept(&copy, usage, &state.chosen_start_files());
+            serde_json::json!({ "name": kept.name, "replaced": replaced, "inUse": kept.in_use })
         }
         _ => return Err(AddonError::new("noCall", t!("addons.error.call", call))),
     };

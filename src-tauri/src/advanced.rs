@@ -1,6 +1,6 @@
 //! Settings › Advanced: what keeps DropLaunch working when something it relies on changes and
-//! there's no new DropLaunch for it (yet). Other download links for SteamCMD, Carbon, Oxide and
-//! the RustEdit extension; the server log lines DropLaunch waits for; start arguments for every
+//! there's no new DropLaunch for it (yet). Other download links for SteamCMD, Carbon, Oxide, the
+//! RustEdit extension and the list of add-ons to download; the server log lines DropLaunch waits for; start arguments for every
 //! server; one more folder watched for map saves. Kept in the settings (`Config::advanced`) and
 //! copied here whenever they change, so what needs them (downloads, the update .bat files, the
 //! boot tracker) doesn't have to be handed the settings.
@@ -18,6 +18,9 @@ pub struct Advanced {
     pub carbon_url: Option<String>,
     pub oxide_url: Option<String>,
     pub rustedit_url: Option<String>,
+    /// The list of add-ons to download (Settings › Add-ons; it's signed, so only DropLaunch's own
+    /// are offered from anywhere).
+    pub addons_url: Option<String>,
     /// A log line saying the server is ready, besides Rust's own "Server startup complete".
     pub ready_text: Option<String>,
     /// A log line saying RCON is up, besides Rust's own "WebSocket RCON Started".
@@ -38,10 +41,11 @@ pub enum Link {
     Carbon,
     Oxide,
     Rustedit,
+    Addons,
 }
 
 impl Link {
-    pub const ALL: [Link; 4] = [Link::Steamcmd, Link::Carbon, Link::Oxide, Link::Rustedit];
+    pub const ALL: [Link; 5] = [Link::Steamcmd, Link::Carbon, Link::Oxide, Link::Rustedit, Link::Addons];
 
     /// DropLaunch's own link.
     pub fn default_url(self) -> &'static str {
@@ -50,6 +54,7 @@ impl Link {
             Link::Carbon => crate::mods::CARBON_URL,
             Link::Oxide => crate::mods::OXIDE_URL,
             Link::Rustedit => crate::mods::RUSTEDIT_URL,
+            Link::Addons => crate::addonlist::DEFAULT_URL,
         }
     }
 
@@ -59,6 +64,7 @@ impl Link {
             Link::Carbon => a.carbon_url.as_ref(),
             Link::Oxide => a.oxide_url.as_ref(),
             Link::Rustedit => a.rustedit_url.as_ref(),
+            Link::Addons => a.addons_url.as_ref(),
         }
     }
 
@@ -68,6 +74,7 @@ impl Link {
             Link::Carbon => &mut a.carbon_url,
             Link::Oxide => &mut a.oxide_url,
             Link::Rustedit => &mut a.rustedit_url,
+            Link::Addons => &mut a.addons_url,
         }
     }
 

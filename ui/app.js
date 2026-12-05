@@ -855,7 +855,9 @@ async function checkForUpdates() {
 /** opened: setup was needed when the window opened (its title stays "Let's get DropLaunch ready"). */
 /** adding: a branch set up next to the installed ones; folder: where the chosen branch is or goes. */
 /** view: what the window shows (see showSetupView). */
-const setupState = { framework: "carbon", running: false, startMap: null, live: false, opened: false, adding: null, folder: null, dropped: false, view: "options" };
+// purpose: what was picked on the welcome screen this run ("server": a local Rust server, "maps":
+// testing custom maps), for the options' defaults; null when it wasn't shown.
+const setupState = { framework: "carbon", running: false, startMap: null, live: false, opened: false, adding: null, folder: null, dropped: false, view: "options", purpose: null };
 /**
  * What the user wants of the options that need a mod framework (or Carbon): with None they're
  * unticked and greyed out, and back as they were once Carbon or Oxide is picked again.
@@ -903,8 +905,13 @@ async function openSetup(pendingMap = null, { auto = false, branch = null } = {}
 
   // A new branch gets the same mods as the one in use.
   setupState.framework = state.framework !== "none" ? state.framework : needed ? "carbon" : "none";
-  wanted.rustedit = needed || state.rustedit;
-  wanted.playtest = Boolean(state.playtest);
+  // The first time, the welcome screen's choice: testing custom maps turns the map options on (the
+  // RustEdit extension, DropLaunch's plugin for testers' /bug reports), a local Rust server leaves
+  // them off. Not picked there (a map dropped on a fresh install, the bar on the Maps page after
+  // skipping): the RustEdit extension, as before. Afterwards: as it's set.
+  const purpose = needed ? setupState.purpose : null;
+  wanted.rustedit = needed ? purpose !== "server" : state.rustedit;
+  wanted.playtest = purpose === "maps" || Boolean(state.playtest);
   wanted.profiler = Boolean(state.profiler);
   // On by default the first time; afterwards as it's set.
   wanted.whitelist = needed ? true : Boolean(state.whitelist);
@@ -1683,17 +1690,20 @@ function renderWelcome() {
   $("welcome-place").replaceChildren(icon("alert"), el("span", { text: place ? t("welcome.place", { place }) : "" }));
 }
 
-/** Set up on the welcome screen ("Show me around": the guide is on from the start). The download
- * starts right away and the options stay open while it runs, unless DropLaunch is in a busy place
- * (the Desktop, a drive's root…): then the setup window comes first, to pick other folders. After a
- * reset with everything installed, the setup window has the options (owner, mods, whitelist…). */
-async function welcomeDone() {
+/** A choice on the welcome screen: "server" or "maps", which sets the options' defaults ("Show me
+ * around": the guide is on from the start). The download starts right away and the options stay
+ * open while it runs, unless DropLaunch is in a busy place (the Desktop, a drive's root…): then the
+ * setup window comes first, to pick other folders. After a reset with everything installed, the
+ * setup window has the options (owner, mods, whitelist…). */
+async function welcomeDone(purpose) {
+  setupState.purpose = purpose;
   $("welcome").hidden = true;
   if ($("welcome-guide").checked) await ctx.guide.setOn(true);
   await ctx.setOption({ welcomed: true });
   openSetup(null, { auto: state.setupNeeded && !state.busyPlace });
 }
-$("welcome-host").addEventListener("click", welcomeDone);
+$("welcome-host").addEventListener("click", () => welcomeDone("server"));
+$("welcome-maps").addEventListener("click", () => welcomeDone("maps"));
 
 /** Clicked next to the welcome (or Esc): skipping is possible, but it says what that means. */
 async function askSkipWelcome() {
@@ -1708,7 +1718,7 @@ async function askSkipWelcome() {
     { label: t("welcome.go"), value: "setup", primary: true },
   ];
   const answer = await confirmDialog({ title: t("welcome.skip.title"), text: t("welcome.skip.text"), choices, cancel: false });
-  if (answer === "setup") return welcomeDone();
+  if (answer === "setup") return welcomeDone("server");
   if (answer !== "skip") return;
   $("welcome").hidden = true;
   await ctx.setOption({ welcomed: true });

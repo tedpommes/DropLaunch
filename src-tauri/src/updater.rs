@@ -24,7 +24,7 @@ pub const MANIFEST_NAME: &str = "latest.json";
 /// Points the check at another latest.json (testing).
 const URL_ENV: &str = "DROPLAUNCH_UPDATE_URL";
 /// DropLaunch's release key (public half). The private half signs releases.
-const PUBLIC_KEY: &str = "cf23697e51aa6991383dab98c0923f9193b56333cf8ddf47babe97b08a29334e";
+pub const PUBLIC_KEY: &str = "cf23697e51aa6991383dab98c0923f9193b56333cf8ddf47babe97b08a29334e";
 /// Signatures are over this, so they can't be mistaken for anything else.
 const CONTEXT: &str = "DropLaunch update v1";
 /// Argument for the new exe: wait for this process (the old DropLaunch) to close first.

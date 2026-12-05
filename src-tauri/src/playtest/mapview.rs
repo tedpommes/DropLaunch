@@ -82,6 +82,127 @@ pub fn picture(path: &Path) -> Result<Arc<Picture>, String> {
     Ok(pic)
 }
 
+/// The smallest picture an add-on can ask for (`maps.picture`'s `size`).
+pub const SMALLEST_PNG: u32 = 64;
+
+/// A PNG made for an add-on: (file, version, size) and the picture as a data: URL.
+type MadePng = ((Key, u32), Arc<Png>);
+
+/// The last PNGs made for add-ons.
+static PNG_CACHE: Mutex<Vec<MadePng>> = Mutex::new(Vec::new());
+
+/// A map's picture for an add-on: a PNG as a `data:` URL (what an `<img>` or a canvas takes),
+/// `pixels` wide and high, of a world `world_size` metres wide.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Png {
+    pub url: String,
+    pub pixels: u32,
+    pub world_size: u32,
+}
+
+/// The map's picture as a PNG, at most `size` pixels wide (None: as big as it's drawn), made once
+/// per version of the file and size.
+pub fn png(path: &Path, size: Option<u32>) -> Result<Arc<Png>, String> {
+    let key = key_of(path)?;
+    let picture = picture(path)?;
+    let pixels = size.map_or(picture.pixels, |s| s.clamp(SMALLEST_PNG, picture.pixels.max(SMALLEST_PNG)).min(picture.pixels));
+    if let Some((_, png)) = PNG_CACHE.locked().iter().find(|(k, _)| *k == (key.clone(), pixels)) {
+        return Ok(png.clone());
+    }
+    let shrunk;
+    let rgba: &[u8] = if pixels == picture.pixels {
+        &picture.rgba
+    } else {
+        shrunk = shrink(&picture.rgba, picture.pixels as usize, pixels as usize);
+        &shrunk
+    };
+    let file = encode_png(rgba, pixels).map_err(|e| e.to_string())?;
+    let made = Arc::new(Png { url: format!("data:image/png;base64,{}", base64(&file)), pixels, world_size: picture.world_size });
+    let mut cache = PNG_CACHE.locked();
+    // An older version of the file goes; other sizes of this version stay.
+    cache.retain(|(k, _)| k.0 .0 != key.0 || k.0 == key);
+    cache.insert(0, ((key, pixels), made.clone()));
+    // A big map's picture is several MB: only the last few.
+    cache.truncate(3);
+    Ok(made)
+}
+
+/// An RGBA square `side` pixels wide as a PNG file: 8 bits RGBA, each row "Sub" filtered (the
+/// difference with the pixel to its left, which the map's even colours pack well), deflated with
+/// flate2 (no PNG library in the app for this one use).
+fn encode_png(rgba: &[u8], side: u32) -> std::io::Result<Vec<u8>> {
+    use std::io::Write;
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let mut crc = flate2::Crc::new();
+        crc.update(kind);
+        crc.update(data);
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&crc.sum().to_be_bytes());
+    }
+    let row = side as usize * 4;
+    let mut zlib = flate2::write::ZlibEncoder::new(Vec::with_capacity(rgba.len() / 3), flate2::Compression::fast());
+    let mut filtered = vec![0u8; row + 1];
+    filtered[0] = 1; // Sub
+    for line in rgba.chunks_exact(row) {
+        for i in 0..row {
+            filtered[i + 1] = line[i].wrapping_sub(if i >= 4 { line[i - 4] } else { 0 });
+        }
+        zlib.write_all(&filtered)?;
+    }
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&side.to_be_bytes());
+    header.extend_from_slice(&side.to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]); // 8 bits, RGBA, deflate, filters per row, no interlace
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    chunk(&mut out, b"IHDR", &header);
+    chunk(&mut out, b"IDAT", &zlib.finish()?);
+    chunk(&mut out, b"IEND", &[]);
+    Ok(out)
+}
+
+/// An RGBA square `from` pixels wide made `to` wide (to < from): each new pixel is the average of
+/// the ones it covers.
+fn shrink(rgba: &[u8], from: usize, to: usize) -> Vec<u8> {
+    let mut out = vec![0u8; to * to * 4];
+    for y in 0..to {
+        let (y0, y1) = (y * from / to, ((y + 1) * from / to).max(y * from / to + 1));
+        for x in 0..to {
+            let (x0, x1) = (x * from / to, ((x + 1) * from / to).max(x * from / to + 1));
+            let mut sum = [0u32; 4];
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let at = (sy * from + sx) * 4;
+                    for (c, total) in sum.iter_mut().enumerate() {
+                        *total += u32::from(rgba[at + c]);
+                    }
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u32;
+            let at = (y * to + x) * 4;
+            for (c, total) in sum.iter().enumerate() {
+                out[at + c] = (total / n) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// Standard base64 (with padding).
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
+        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
+            out.push(if i <= chunk.len() { ABC[(n >> shift) as usize & 63] as char } else { '=' });
+        }
+    }
+    out
+}
+
 /// The thumbnail cache, in the data folder.
 pub const CACHE_DIR: &str = "Thumbs";
 /// Pictures in the thumbnail cache that weren't shown for this long are removed at start.
@@ -866,5 +987,43 @@ mod tests {
         assert!(render(&[1, 2, 3], None).is_none());
         assert!(render(&[10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff], None).is_none());
         assert_eq!(render(&good, Some(THUMBNAIL)).unwrap().rgba.len(), THUMBNAIL * THUMBNAIL * 4);
+    }
+
+    /// The PNG made for add-ons is one a PNG reader takes, with the same pixels.
+    #[test]
+    fn add_ons_get_a_real_png() {
+        let side = 37u32; // odd, and wider than a Sub filter's reach
+        let rgba: Vec<u8> = (0..side * side * 4).map(|i| (i * 7 % 251) as u8).collect();
+        let file = encode_png(&rgba, side).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&file)).read_info().unwrap();
+        let mut back = vec![0; reader.output_buffer_size()];
+        let frame = reader.next_frame(&mut back).unwrap();
+        assert_eq!((frame.width, frame.height, frame.color_type, frame.bit_depth), (side, side, png::ColorType::Rgba, png::BitDepth::Eight));
+        assert_eq!(&back[..frame.buffer_size()], &rgba[..]);
+    }
+
+    /// A smaller picture is the average of the pixels it covers.
+    #[test]
+    fn a_smaller_picture_averages() {
+        // 4x4: the top left 2x2 block is 0, 40, 80 and 120 in every channel; the rest 200.
+        let mut rgba = vec![200u8; 4 * 4 * 4];
+        for (i, (x, y)) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().enumerate() {
+            rgba[(y * 4 + x) * 4..(y * 4 + x) * 4 + 4].fill(i as u8 * 40);
+        }
+        let small = shrink(&rgba, 4, 2);
+        assert_eq!(small.len(), 2 * 2 * 4);
+        assert_eq!(&small[..4], &[60, 60, 60, 60]);
+        assert!(small[4..].iter().all(|&b| b == 200));
+        // Not a whole number of pixels per pixel: every new pixel still covers at least one.
+        assert_eq!(shrink(&[9u8; 5 * 5 * 4], 5, 3), vec![9u8; 3 * 3 * 4]);
+    }
+
+    #[test]
+    fn base64_is_the_standard_one() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"M"), "TQ==");
+        assert_eq!(base64(b"Ma"), "TWE=");
+        assert_eq!(base64(b"Man"), "TWFu");
+        assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
     }
 }

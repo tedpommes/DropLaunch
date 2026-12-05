@@ -1,0 +1,11 @@
+{
+  "noServer": "No server is running.",
+  "count": "{players} of {max} on",
+  "nobody": "Nobody is on.",
+  "ping": "{ping} ms",
+  "phase.booting": "Starting",
+  "phase.ready": "Ready",
+  "phase.stopping": "Stopping",
+  "phase.stopped": "Stopped",
+  "phase.crashed": "Crashed"
+}
