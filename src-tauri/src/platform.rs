@@ -39,6 +39,20 @@ pub fn reveal(path: &Path) -> std::io::Result<()> {
 /// The Rust game's process (the same name under Proton on Linux).
 pub const RUST_CLIENT: &str = "RustClient.exe";
 
+/// First thing at the start: DLLs loaded by name come from System32 only, never from the folder
+/// DropLaunch.exe is in (Downloads, say), where someone may have got you to save one. build.rs does
+/// the same for the ones the exe needs before it runs; this is for all later ones (Windows loads
+/// version.dll, bcrypt.dll… when they're first used, and the SteamCMD terminal looks for a
+/// conpty.dll). DLLs loaded by their full path, like WebView2's, aren't affected.
+pub fn only_windows_own_dlls() {
+    #[cfg(windows)]
+    // SAFETY: only sets where this process looks for DLLs.
+    unsafe {
+        use windows_sys::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
+        SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+}
+
 /// Hand a URL (steam://connect/...) to the program registered for it.
 #[cfg(windows)]
 pub fn open_url(url: &str) -> std::io::Result<()> {

@@ -340,6 +340,9 @@ fn lz4net(body: &[u8]) -> Option<Vec<u8>> {
 
 /// More than a map can unpack to: a file that says so is broken.
 const MAX_UNPACKED: usize = 1 << 30;
+/// More blocks than a map has (they're up to 1 MB each, so a few hundred). A file of zeros, as a
+/// failed copy or a power cut leaves, reads as millions of empty ones.
+const MAX_BLOCKS: usize = 100_000;
 
 /// `len` zero bytes, or None when there isn't that much memory: `vec![0; len]` would end
 /// DropLaunch then (a failed allocation isn't a panic `catch_unwind` can catch). Zeroed by the
@@ -379,7 +382,12 @@ impl<'a> Unpacker<'a> {
     /// Reads the block headers only.
     fn new(body: &'a [u8]) -> Option<Self> {
         let (mut blocks, mut pos, mut at) = (Vec::new(), 0, 0usize);
+        let mut seen = 0;
         while pos < body.len() {
+            seen += 1;
+            if seen > MAX_BLOCKS {
+                return None;
+            }
             let flags = varint(body, &mut pos)?;
             let len = usize::try_from(varint(body, &mut pos)?).ok()?;
             if len > 1 << 30 {
@@ -389,7 +397,10 @@ impl<'a> Unpacker<'a> {
             let stored = if compressed { usize::try_from(varint(body, &mut pos)?).ok()? } else { len };
             let data = body.get(pos..pos.checked_add(stored)?)?;
             pos += stored;
-            blocks.push(Block { at, len, data, compressed });
+            // (An empty one adds nothing.)
+            if len > 0 {
+                blocks.push(Block { at, len, data, compressed });
+            }
             at = at.checked_add(len)?;
         }
         // A real map unpacks to a few hundred MB (a 6K map to 168 MB).
@@ -801,6 +812,19 @@ mod tests {
         assert!(Unpacker::new(&body).is_none());
         assert_eq!(zeroed(16), Some(vec![0u8; 16]));
         assert_eq!(zeroed(0), Some(Vec::new()));
+    }
+
+    /// Fourth sweep, P2: a file of zeros (a failed copy) read as millions of empty blocks, 40 bytes
+    /// of memory each. A few empty ones between real ones are fine.
+    #[test]
+    fn a_file_of_zeros_is_refused() {
+        assert!(Unpacker::new(&vec![0; 8 * 1024 * 1024]).is_none());
+        assert!(render(&vec![0; 8 * 1024 * 1024], Some(THUMBNAIL)).is_none());
+        assert!(render(&[0; 5000], Some(THUMBNAIL)).is_none());
+        let mut odd = Unpacker::new(&[0, 0, 0, 3, b'a', b'b', b'c', 0, 0, 0, 2, b'd', b'e']).unwrap();
+        assert_eq!((odd.len(), odd.blocks.len()), (5, 2));
+        odd.ensure(0, 5).unwrap();
+        assert_eq!(odd.out, b"abcde");
     }
 
     /// A tiny world: a 4x4 heightmap, half above sea level.

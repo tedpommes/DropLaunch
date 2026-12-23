@@ -122,7 +122,7 @@ export function toast(message, kind = "", go = null) {
   const box = $("toast");
   if (!toastWired) wireToast(box);
   toastGo = typeof go === "function" ? go : null;
-  box.replaceChildren(el("span", { class: "toast-text", text: message }), toastGo ? icon("arrow-right", "toast-go") : null);
+  box.replaceChildren(el("span", { class: "toast-text", text: message }), ...(toastGo ? [icon("arrow-right", "toast-go")] : []));
   box.className = `toast ${kind}${toastGo ? " leads" : ""}`.replace(/\s+/g, " ").trim();
   if (toastGo) {
     box.setAttribute("role", "button");
@@ -202,6 +202,15 @@ function released() {
 }
 for (const name of ["pointerup", "pointercancel", "dragend"]) window.addEventListener(name, released, true);
 window.addEventListener("blur", released);
+
+// ---------------------------------------------------------------- the window in front
+// `away` on the page while another window is in front (styles.css: the dots hold still). Asked now
+// and then as well: with the focus in an add-on's page, this window isn't told that it's gone.
+const noteFocus = () => document.documentElement.classList.toggle("away", !document.hasFocus());
+window.addEventListener("focus", noteFocus);
+window.addEventListener("blur", () => setTimeout(noteFocus, 0));
+setInterval(noteFocus, 5000);
+noteFocus();
 
 /**
  * Call first thing in a function that draws `box` anew: true while the mouse button is down

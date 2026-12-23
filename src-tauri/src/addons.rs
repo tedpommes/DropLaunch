@@ -459,7 +459,20 @@ pub struct Before {
     pub links: Vec<String>,
 }
 
+/// The folder is in Add-ons already (the add-on's own, say): DropLaunch uses it there. Adding it
+/// as a folder being worked on would take away the copy in Add-ons, which is that folder.
+fn not_in_addons(data: &Path, folder: &Path) -> Result<(), String> {
+    let (Ok(root), Ok(real)) = (std::fs::canonicalize(root(data)), std::fs::canonicalize(folder)) else { return Ok(()) };
+    if real.starts_with(&root) {
+        return Err(t!("addons.error.ownFolder", path = folder.display()));
+    }
+    Ok(())
+}
+
 pub fn inspect(data: &Path, path: &Path) -> Result<Inspected, String> {
+    if path.is_dir() {
+        not_in_addons(data, path)?;
+    }
     let (manifest, linked) = if path.is_dir() { (read_manifest(path)?, true) } else { (zip_manifest(path)?.0, false) };
     Ok(inspected(path, manifest, linked, &list(data)))
 }
@@ -585,20 +598,24 @@ pub fn install(data: &Path, path: &Path) -> Result<Addon, String> {
     let linked_file = root.join(LINKED_FILE);
     let mut linked = load_strings(&linked_file);
     let id = if path.is_dir() {
+        not_in_addons(data, path)?;
         let manifest = read_manifest(path)?;
-        // A copy unpacked before goes: the folder is used from now on.
-        let _ = std::fs::remove_dir_all(root.join(&manifest.id));
         let folder = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let folder = strip_verbatim(&folder);
         linked.retain(|l| read_manifest(Path::new(l)).map_or(true, |m| m.id != manifest.id) && !Path::new(l).eq(&folder));
         linked.push(folder.display().to_string());
         save_strings(&linked_file, &linked)?;
+        // Only now: a copy unpacked before goes, the folder is used from now on.
+        let _ = std::fs::remove_dir_all(root.join(&manifest.id));
         manifest.id
     } else {
         let (manifest, prefix) = zip_manifest(path)?;
         let part = root.join(format!(".{}.part", manifest.id));
         let _ = std::fs::remove_dir_all(&part);
-        unpack(path, &prefix, &part)?;
+        if let Err(problem) = unpack(path, &prefix, &part) {
+            let _ = std::fs::remove_dir_all(&part);
+            return Err(problem);
+        }
         let dest = root.join(&manifest.id);
         if dest.exists() {
             let old = root.join(format!(".{}.old", manifest.id));
@@ -631,12 +648,13 @@ fn strip_verbatim(path: &Path) -> PathBuf {
 }
 
 /// The files under `prefix` in the zip into `dest`, checked: no paths out of it, not too many,
-/// not too big.
+/// not too big (counted while unpacking: a zip can lie about its sizes). `dest` may be half full
+/// when it fails.
 fn unpack(file: &Path, prefix: &str, dest: &Path) -> Result<(), String> {
     let bad = || t!("addons.error.zip", file = file.display());
     let mut zip = zip::ZipArchive::new(std::fs::File::open(file).map_err(|e| e.to_string())?).map_err(|_| bad())?;
     std::fs::create_dir_all(dest).map_err(|e| t!("addons.error.write", error = e))?;
-    let mut total = 0u64;
+    let mut left = MAX_BYTES;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|_| bad())?;
         let Some(inner) = entry.enclosed_name() else { continue }; // refuses "../" paths
@@ -648,9 +666,7 @@ fn unpack(file: &Path, prefix: &str, dest: &Path) -> Result<(), String> {
         if !valid_relative(relative) {
             continue;
         }
-        total += entry.size();
-        if total > MAX_BYTES {
-            let _ = std::fs::remove_dir_all(dest);
+        if entry.size() > left {
             return Err(t!("addons.error.tooBig"));
         }
         let out = dest.join(relative);
@@ -658,9 +674,7 @@ fn unpack(file: &Path, prefix: &str, dest: &Path) -> Result<(), String> {
             std::fs::create_dir_all(dir).map_err(|e| t!("addons.error.write", error = e))?;
         }
         let mut target = std::fs::File::create(&out).map_err(|e| t!("addons.error.write", error = e))?;
-        // At most what the zip says it is (a lying header doesn't fill the disk).
-        let size = entry.size();
-        std::io::copy(&mut (&mut entry).take(size), &mut target).map_err(|_| bad())?;
+        left -= crate::archive::copy_limited(&mut entry, &mut target, left).map_err(|_| bad())?.ok_or_else(|| t!("addons.error.tooBig"))?;
     }
     Ok(())
 }
@@ -1046,6 +1060,73 @@ mod tests {
         assert_eq!(serve(&data, "GET", "/my-addon/index.html").status, 200);
         remove(&data, "my-addon").unwrap();
         assert!(work.join("index.html").exists(), "a linked folder stays where it is");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Fourth sweep, D1: "Add a folder you're making" on the add-on's own folder in Add-ons used to
+    /// delete that folder. It's refused now, before anything is touched.
+    #[test]
+    fn an_addons_own_folder_is_never_removed_by_adding_it() {
+        let dir = temp("own-folder");
+        let data = dir.join("data");
+        let own = data.join(FOLDER).join("my-addon");
+        std::fs::create_dir_all(own.join("deeper")).unwrap();
+        for folder in [&own, &own.join("deeper")] {
+            std::fs::write(folder.join(MANIFEST), GOOD).unwrap();
+            std::fs::write(folder.join("index.html"), "<p>hours of work</p>").unwrap();
+        }
+        let roundabout = data.join(FOLDER).join("..").join(FOLDER).join("my-addon");
+        for picked in [&own, &own.join("deeper"), &roundabout] {
+            assert!(inspect(&data, picked).is_err(), "{}", picked.display());
+            assert!(install(&data, picked).is_err(), "{}", picked.display());
+        }
+        assert_eq!(std::fs::read_to_string(own.join("index.html")).unwrap(), "<p>hours of work</p>");
+        assert!(find(&data, "my-addon").is_some_and(|a| !a.linked), "used where it is, as before");
+        // A folder somewhere else takes the place of the copy in Add-ons.
+        let work = dir.join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join(MANIFEST), GOOD).unwrap();
+        std::fs::write(work.join("index.html"), "<p>new</p>").unwrap();
+        assert!(install(&data, &work).unwrap().linked);
+        assert!(!own.exists() && work.join("index.html").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A zip whose lists say `size` for the file `name`, whatever it holds.
+    fn lie_about(file: &Path, name: &str, size: u32) {
+        let mut bytes = std::fs::read(file).unwrap();
+        for (mark, size_at, name_at) in [(b"PK\x01\x02", 24, 46), (b"PK\x03\x04", 22, 30)] {
+            let at = (0..bytes.len() - 4).find(|&i| &bytes[i..i + 4] == mark && bytes[i + name_at..].starts_with(name.as_bytes())).unwrap();
+            bytes[at + size_at..at + size_at + 4].copy_from_slice(&size.to_le_bytes());
+        }
+        std::fs::write(file, bytes).unwrap();
+    }
+
+    /// Fourth sweep, X3: what's unpacked is counted, not what the zip says, and nothing stays
+    /// behind of one that's refused.
+    #[test]
+    fn a_zip_that_lies_about_its_sizes_is_stopped() {
+        let dir = temp("lying");
+        let data = dir.join("data");
+        let file = dir.join("big.dladdon");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file(MANIFEST, options).unwrap();
+        std::io::Write::write_all(&mut zip, GOOD.as_bytes()).unwrap();
+        for name in ["a.bin", "b.bin"] {
+            zip.start_file(name, options).unwrap();
+            for _ in 0..40 {
+                std::io::Write::write_all(&mut zip, &[0u8; 1024 * 1024]).unwrap();
+            }
+        }
+        zip.finish().unwrap();
+        // 80 MB as it says, and saying 10 bytes.
+        assert_eq!(install(&data, &file).unwrap_err(), t!("addons.error.tooBig"));
+        lie_about(&file, "a.bin", 10);
+        lie_about(&file, "b.bin", 10);
+        assert!(install(&data, &file).is_err());
+        let there: Vec<_> = std::fs::read_dir(data.join(FOLDER)).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(there.is_empty(), "{there:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

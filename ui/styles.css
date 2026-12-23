@@ -695,13 +695,24 @@ code {
   height: 7px;
   border-radius: 50%;
   background: var(--ok);
-  animation: blink 1.1s ease-in-out infinite;
+  animation: blink 1.1s steps(3, jump-none) infinite;
 }
 
+/* In a few steps: a dot that fades smoothly has the window drawn again for every frame of the screen. */
 @keyframes blink {
   50% {
     opacity: 0.25;
   }
+}
+
+/* Another window is in front (util.js): what only blinks or shines holds still, so a server in
+   the background costs a game nothing. Spinners and progress bars go on: they say it's working. */
+.away :is(.live i, .status-dot, .boot-path .dot, .btn.attention) {
+  animation: none;
+}
+
+.away .rent-featured {
+  animation-play-state: paused;
 }
 
 .log {
@@ -2661,7 +2672,7 @@ kbd {
 .status-dot.busy {
   background: var(--accent);
   box-shadow: 0 0 0 4px var(--accent-soft);
-  animation: blink 1.1s ease-in-out infinite;
+  animation: blink 1.1s steps(3, jump-none) infinite;
 }
 
 .status-dot.bad {
@@ -3982,7 +3993,7 @@ button.map-group:focus-visible {
   border-color: var(--c);
   background: color-mix(in srgb, var(--c) 22%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 16%, transparent);
-  animation: blink 1.1s ease-in-out infinite;
+  animation: blink 1.1s steps(3, jump-none) infinite;
 }
 
 /* ---------- hints: something prefab test mode avoids ---------- */
@@ -4133,7 +4144,7 @@ button.map-group:focus-visible {
 .status-dot.warn {
   background: var(--warn);
   box-shadow: 0 0 0 4px rgb(var(--warn-rgb) / 0.22);
-  animation: blink 1.1s ease-in-out infinite;
+  animation: blink 1.1s steps(3, jump-none) infinite;
 }
 
 .status-row:has(.status-dot.warn) strong,
@@ -4270,7 +4281,6 @@ button.map-group:focus-visible {
   border-radius: 50%;
   background: var(--ok);
   opacity: 0.7;
-  animation: blink 2.4s ease-in-out infinite;
 }
 
 /* ---------- a map in the active folder was just saved or added: its row says so ---------- */

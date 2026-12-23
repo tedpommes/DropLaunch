@@ -935,7 +935,7 @@ dependencies = [
 
 [[package]]
 name = "droplaunch"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "anyhow",
  "blake3",

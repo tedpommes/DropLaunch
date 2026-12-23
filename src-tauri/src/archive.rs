@@ -45,6 +45,17 @@ pub fn download(url: &str, dest: &Path, cancel: &CancelToken, progress: &mut dyn
     Ok(())
 }
 
+/// Copy what `from` (a file in a zip) holds into `to`: `max` bytes at most, counted as they come,
+/// since what a zip says about its sizes can be wrong. None: it holds more than that (`to` got
+/// `max` bytes of it).
+pub fn copy_limited(from: &mut dyn Read, to: &mut dyn Write, max: u64) -> std::io::Result<Option<u64>> {
+    let copied = std::io::copy(&mut from.take(max), to)?;
+    if copied == max && from.read(&mut [0u8; 1])? > 0 {
+        return Ok(None);
+    }
+    Ok(Some(copied))
+}
+
 /// Unpack a .zip or .tar.gz into `dir`, overwriting existing files. What it is comes from its
 /// first bytes (a link of yours in Settings › Advanced may give a .tar.gz a .zip's name), else
 /// from its name.

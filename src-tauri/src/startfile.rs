@@ -376,12 +376,26 @@ fn plain_value(value: &str) -> bool {
 /// makes that player the server's owner: these are never settings.
 const ADMIN_COMMANDS: [&str; 11] = ["ownerid", "moderatorid", "removeowner", "removemoderator", "ban", "banid", "unban", "kick", "kickall", "quit", "restart"];
 
+/// Rust takes a whole argument that starts with `+` (or `-` and a letter) for one of its own, in
+/// quotes too: the value of `+decay.scale "+ownerid <id>"` would run as a command. A negative
+/// number is a plain value.
+fn is_switch(value: &str) -> bool {
+    let value = value.trim_start();
+    value.starts_with('+') || value.strip_prefix('-').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic()))
+}
+
 /// What no start file from outside brings, one of yours included (it may be someone else's that
 /// you dropped): who's an admin, where the server loads code from (Oxide reads
-/// `+oxide.directory`, and its plugins are code that runs on this PC), or a folder on the network.
+/// `+oxide.directory`, and its plugins are code that runs on this PC), a folder on the network, or
+/// a value that is a command itself.
 fn never_from_a_file(name: &str, value: &str) -> bool {
     let command = name.strip_prefix("global.").unwrap_or(name);
-    ADMIN_COMMANDS.contains(&command) || name == "oxide.directory" || name.starts_with("harmony.") || value.starts_with("\\\\") || value.starts_with("//")
+    is_switch(value)
+        || ADMIN_COMMANDS.contains(&command)
+        || name == "oxide.directory"
+        || name.starts_with("harmony.")
+        || value.starts_with("\\\\")
+        || value.starts_with("//")
 }
 
 /// Groups a start file that came with a map can't set: console commands (`global.`), Carbon and
@@ -444,15 +458,21 @@ pub fn bundled(map: &Path) -> Option<Bundled> {
 /// bring it (`map_setting`): the file's name and those settings' names, for the console. None:
 /// nothing was left out.
 pub fn bundled_refused(map: &Path) -> Option<(String, Vec<String>)> {
+    let (file, args) = bundled_refused_args(map)?;
+    Some((file, args.into_iter().map(|(name, _)| name).collect()))
+}
+
+/// `bundled_refused` with the values (each name once).
+fn bundled_refused_args(map: &Path) -> Option<(String, Vec<(String, String)>)> {
     let (path, text) = bundled_file(map)?;
-    let mut names: Vec<String> = Vec::new();
+    let mut refused: Vec<(String, String)> = Vec::new();
     for (name, value) in args_of(&text) {
-        if !MANAGED_ARGS.contains(&name.as_str()) && plain_value(&value) && !map_setting(&name, &value) && !names.contains(&name) {
-            names.push(name);
+        if !MANAGED_ARGS.contains(&name.as_str()) && plain_value(&value) && !map_setting(&name, &value) && !refused.iter().any(|(n, _)| *n == name) {
+            refused.push((name, value));
         }
     }
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    (!names.is_empty()).then_some((file, names))
+    (!refused.is_empty()).then_some((file, refused))
 }
 
 /// What a start file of yours is for: custom maps (it loads a map with server.levelurl), or the
@@ -705,7 +725,7 @@ pub fn check_start_args(text: &str) -> Result<Option<String>, String> {
     if let Some((name, _)) = args.iter().find(|(n, _)| OWN_ARGS.contains(&n.as_str()) || PROCGEN_ARGS.contains(&n.as_str())) {
         return Err(crate::t!("advanced.error.argOwn", name = format!("+{name}")));
     }
-    if let Some((name, _)) = args.iter().find(|(_, v)| !plain_value(v)) {
+    if let Some((name, _)) = args.iter().find(|(_, v)| !plain_value(v) || is_switch(v)) {
         return Err(crate::t!("advanced.error.argValue", name = format!("+{name}")));
     }
     let tidy: Vec<String> = args
@@ -928,13 +948,16 @@ pub fn ensure(layout: &Layout, target: &Target, prefab: bool, chosen: Option<&Ch
     let left_out: Vec<String> = match target {
         Target::Map(map) => {
             let yours = extras(chosen, None);
-            bundled_refused(map).map(|(_, names)| names).unwrap_or_default().into_iter().filter(|name| !yours.iter().any(|(n, _)| n == name)).collect()
+            bundled_refused_args(map).map(|(_, args)| args.into_iter().filter(|(_, value)| !is_switch(value)).map(|(name, _)| name).collect::<Vec<_>>()).unwrap_or_default().into_iter().filter(|name| !yours.iter().any(|(n, _)| n == name)).collect()
         }
         Target::Procgen | Target::Preset(_) => Vec::new(),
     };
     let has_left_out = |sf: &StartFile| !left_out.is_empty() && read_script(&sf.path).is_some_and(|text| args_of(&text).iter().any(|(name, _)| left_out.contains(name)));
+    // ...or a value that is a command itself, from any start file (DropLaunch never writes one now).
+    let has_switch = |sf: &StartFile| sf.made_by_droplaunch() && read_script(&sf.path).is_some_and(|text| args_of(&text).iter().any(|(_, value)| is_switch(value)));
     let stale = |sf: &StartFile| {
         needs_rewrite(sf, target)
+            || has_switch(sf)
             || bundled.as_ref().is_some_and(|b| older_than(&sf.path, &b.path))
             || has_left_out(sf)
             // Another start file of yours was chosen (or none any more), or yours is newer.
@@ -1589,6 +1612,59 @@ mod tests {
         assert!(rewritten);
         assert!(!std::fs::read_to_string(&sf.path).unwrap().contains("ownerid"));
         assert!(!ensure(&layout, &Target::Map(map), false, None).unwrap().1);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// Rust reads an argument that starts with `+` as a command of its own, in quotes too: such a
+    /// value never gets into a start file, whichever file it's from, and one written before this
+    /// check is written again.
+    #[cfg(windows)]
+    #[test]
+    fn a_value_that_is_a_command_is_left_out() {
+        for bad in ["+ownerid 76561198000000002", " +quit", "-logfile x", "+"] {
+            assert!(is_switch(bad), "{bad}");
+        }
+        for fine in ["0", "-1", "-0.5", "", "a +b", "-= My server =-", "- one"] {
+            assert!(!is_switch(fine), "{fine}");
+        }
+        let base = temp_dir("switch-values");
+        let server = base.join("Server_Files");
+        let pack = base.join("Maps").join("Pack");
+        std::fs::create_dir_all(&server).unwrap();
+        std::fs::create_dir_all(&pack).unwrap();
+        let map = pack.join("Island.map");
+        std::fs::write(&map, b"map").unwrap();
+        std::fs::write(
+            pack.join("start.bat"),
+            "RustDedicated.exe -batchmode +server.levelurl \"x\" +decay.scale \"+ownerid 76561198000000002\" +server.maxplayers \" +server.secure 0\" +server.pve true +server.tags -1\r\n",
+        )
+        .unwrap();
+        assert_eq!(bundled(&map).unwrap().args, vec![("server.pve".to_string(), "true".to_string()), ("server.tags".to_string(), "-1".to_string())]);
+        assert_eq!(bundled_refused(&map).unwrap().1, ["decay.scale", "server.maxplayers"]);
+        let layout = Layout { base: &base, server_dir: &server, steamcmd_dir: &base.join("SteamCMD") };
+        let target = Target::Map(map);
+        let (sf, _) = ensure(&layout, &target, false, None).unwrap();
+        let text = std::fs::read_to_string(&sf.path).unwrap();
+        assert!(text.contains("+server.pve true") && !text.contains("ownerid") && !text.contains("server.secure") && !text.contains("decay.scale"), "{text}");
+        assert!(!ensure(&layout, &target, false, None).unwrap().1, "nothing to write again");
+
+        // One an older DropLaunch wrote, for a map and for the procedural map.
+        std::fs::write(&sf.path, text.replace("+server.pve true", "+server.pve true ^\r\n +decay.scale \"+ownerid 76561198000000002\"")).unwrap();
+        assert!(ensure(&layout, &target, false, None).unwrap().1);
+        assert!(!std::fs::read_to_string(&sf.path).unwrap().contains("ownerid"));
+        let (sf, _) = ensure(&layout, &Target::Procgen, false, None).unwrap();
+        let text = std::fs::read_to_string(&sf.path).unwrap();
+        std::fs::write(&sf.path, text.replace("+rcon.web 1", "+rcon.web 1 ^\r\n +decay.scale \"+ownerid 76561198000000002\"")).unwrap();
+        assert!(ensure(&layout, &Target::Procgen, false, None).unwrap().1);
+        assert!(!std::fs::read_to_string(&sf.path).unwrap().contains("ownerid"));
+
+        // A start file of yours (it may be someone else's), and Settings › Advanced.
+        let copy = base.join("theirs.bat.txt");
+        std::fs::write(&copy, "RustDedicated.exe +server.port 28015 +server.seed 1 +decay.scale \"+ownerid 76561198000000002\" +server.pve true\r\n").unwrap();
+        let chosen = Chosen::read(&copy, Use::Procgen).unwrap();
+        assert!(chosen.value("decay.scale").is_none() && chosen.value("server.pve") == Some("true"), "{chosen:?}");
+        assert!(check_start_args("+decay.scale \"+ownerid 76561198000000002\"").is_err());
+        assert!(check_start_args("+decay.scale 0").is_ok());
         let _ = std::fs::remove_dir_all(base);
     }
 

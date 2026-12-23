@@ -1318,7 +1318,7 @@ pub async fn import_files(state: State<'_, AppState>, paths: Vec<String>) -> Cmd
         if maps::is_map(path) && path.is_file() {
             assets::record(&data, &folder, assets::Kind::Map, path, Vec::new());
         } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
-            let into = maps::zip_folder(&dir, path);
+            let into = imported.zip_folders.iter().find(|(zip, _)| zip == path).map(|(_, into)| into.clone()).unwrap_or_else(|| maps::zip_folder(&dir, path));
             let made = imported.maps.iter().filter(|m| startfile::is_inside(Path::new(m), &into)).cloned().collect();
             assets::record(&data, &folder, assets::Kind::Zip, path, made);
         }

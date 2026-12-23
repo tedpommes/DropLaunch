@@ -63,6 +63,7 @@ fn own_page(url: &tauri::Url) -> bool {
 }
 
 pub fn run() {
+    platform::only_windows_own_dlls();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     // Started by an update: the old DropLaunch closes first (only one runs at a time).
     updater::after_update(&mut args);

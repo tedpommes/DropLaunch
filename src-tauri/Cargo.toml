@@ -1,6 +1,6 @@
 [package]
 name = "droplaunch"
-version = "2.1.1"
+version = "2.1.2"
 description = "DropLaunch - Rust map testing made simple"
 authors = ["TedPommes"]
 license = "GPL-3.0-or-later"
@@ -57,6 +57,7 @@ getrandom = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
+    "Win32_System_LibraryLoader",
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",

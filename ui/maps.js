@@ -651,6 +651,8 @@ export function initMaps(ctx) {
       return;
     }
     const kept = result.keptStartFiles ?? [];
+    // Unpacked next to a map that isn't the same any more (yours stays as it is).
+    if (result.notes?.length) toast(result.notes.join(" "));
     if (result.problems.length && !kept.length) toast(result.problems.join(" · "), result.maps.length ? "" : "error");
     // What else a .zip held: its kits, themes and language files are added (not switched to), its map's
     // start file's settings go into the map's own start files, and other start files are kept

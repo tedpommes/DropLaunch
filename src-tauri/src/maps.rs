@@ -3,8 +3,9 @@
 
 use crate::t;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -141,6 +142,11 @@ pub struct Imported {
     /// Maps ready to start, in drop order.
     pub maps: Vec<String>,
     pub problems: Vec<String>,
+    /// Zips unpacked next to what an earlier one left, since that isn't the same (any more).
+    pub notes: Vec<String>,
+    /// Where each .zip's files are.
+    #[serde(skip)]
+    pub zip_folders: Vec<(PathBuf, PathBuf)>,
     /// Other files a .zip held, unpacked next to its maps: .json files (kits, language files:
     /// the UI hands them on) ...
     pub files: Vec<String>,
@@ -155,7 +161,8 @@ pub struct Imported {
 }
 
 /// Dropped files: .map files are used where they are (like v1, so a re-export is picked up on
-/// the next start), maps inside a .zip are unpacked into `Maps/<zip name>/`, folders are searched.
+/// the next start), maps inside a .zip are unpacked into `Maps/<zip name>/` (never over a map
+/// that's there and isn't the same), folders are searched.
 pub fn import(paths: &[PathBuf], maps_dir: &Path) -> Imported {
     let mut out = Imported::default();
     for path in paths {
@@ -178,6 +185,12 @@ pub fn import(paths: &[PathBuf], maps_dir: &Path) -> Imported {
             match unzip_maps(path, maps_dir) {
                 Ok(z) if z.maps.is_empty() && z.files.is_empty() && z.scripts.is_empty() => out.problems.push(t!("maps.import.emptyZip", name)),
                 Ok(z) => {
+                    let base = zip_folder(maps_dir, path);
+                    if z.dir != base {
+                        let shown = |dir: &Path| dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        out.notes.push(t!("maps.import.beside", name, folder = shown(&base), beside = shown(&z.dir)));
+                    }
+                    out.zip_folders.push((path.clone(), z.dir));
                     out.maps.extend(z.maps.iter().map(|p| p.display().to_string()));
                     out.files.extend(z.files.iter().map(|p| p.display().to_string()));
                     out.start_files.extend(z.start_files.iter().map(|p| p.display().to_string()));
@@ -192,9 +205,11 @@ pub fn import(paths: &[PathBuf], maps_dir: &Path) -> Imported {
     out
 }
 
-/// What a .zip held, unpacked into `Maps/<zip name>/`.
+/// What a .zip held, unpacked into `dir`.
 #[derive(Default)]
 struct Unzipped {
+    /// `Maps/<zip name>/`, or `Maps/<zip name> (2)/` when that one has something else in it.
+    dir: PathBuf,
     maps: Vec<PathBuf>,
     /// .json files (a kit, a language file).
     files: Vec<PathBuf>,
@@ -210,6 +225,9 @@ const MAX_SCRIPT: u64 = 256 * 1024;
 /// A map bigger than this isn't one (the biggest real ones are a few hundred MB): a .zip that
 /// holds one is refused before anything is unpacked (a few MB of zip can unpack to many GB).
 const MAX_MAP: u64 = 2 * 1024 * 1024 * 1024;
+/// More maps and settings files than a .zip of maps holds, and more start files.
+const MAX_FILES: usize = 1000;
+const MAX_START_FILES: usize = 100;
 /// Room left on the drive after unpacking (the server files and settings live there too).
 const KEEP_FREE: u64 = 256 * 1024 * 1024;
 
@@ -227,83 +245,192 @@ fn unzip_maps(zip_path: &Path, maps_dir: &Path) -> anyhow::Result<Unzipped> {
     unzip_within(zip_path, maps_dir, MAX_MAP, free)
 }
 
+/// A file in a .zip that's taken along.
+struct Wanted {
+    index: usize,
+    /// Its path in the zip (nothing that leads out of a folder).
+    inner: PathBuf,
+    size: u64,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Map,
+    Json,
+    Script,
+}
+
+/// The files of a .zip that are taken along, from its own list (nothing unpacked yet). A map too
+/// big to be one, or far too many files: none of them.
+fn wanted_files(zip: &mut zip::ZipArchive<File>, max_map: u64) -> anyhow::Result<Vec<Wanted>> {
+    let mut wanted = Vec::new();
+    for index in 0..zip.len() {
+        let entry = zip.by_index_raw(index)?;
+        let Some(inner) = entry.enclosed_name() else { continue };
+        if entry.is_dir() || inner.file_name().is_none() {
+            continue;
+        }
+        let size = entry.size();
+        let kind = if is_map(&inner) {
+            if size > max_map {
+                anyhow::bail!(t!("maps.import.mapTooBig", file = shown_name(&inner), size = size_text(size), limit = size_text(max_map)));
+            }
+            Kind::Map
+        } else if has_ext(&inner, "json") && size <= MAX_JSON {
+            Kind::Json
+        } else if (has_ext(&inner, "bat") || has_ext(&inner, "sh")) && size <= MAX_SCRIPT {
+            Kind::Script
+        } else {
+            continue;
+        };
+        if wanted.len() == MAX_FILES {
+            anyhow::bail!(t!("maps.import.tooMany", n = MAX_FILES));
+        }
+        wanted.push(Wanted { index, inner, size, kind });
+    }
+    Ok(wanted)
+}
+
+fn shown_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Where the files go in the zip's folder: right in it. When two have the same name (two versions
+/// of a map in folders of their own), they keep the zip's folders, without the ones they all share.
+fn places(wanted: &[Wanted]) -> Vec<PathBuf> {
+    let mut names = HashSet::new();
+    if wanted.iter().all(|w| names.insert(shown_name(&w.inner).to_lowercase())) {
+        return wanted.iter().map(|w| PathBuf::from(shown_name(&w.inner))).collect();
+    }
+    let mut paths: Vec<&Path> = wanted.iter().map(|w| w.inner.as_path()).collect();
+    loop {
+        let first = paths[0].components().next();
+        let shared = paths.iter().all(|p| p.components().count() > 1 && p.components().next() == first);
+        if !shared {
+            return paths.into_iter().map(Path::to_path_buf).collect();
+        }
+        for path in &mut paths {
+            let mut rest = path.components();
+            rest.next();
+            *path = rest.as_path();
+        }
+    }
+}
+
+/// `from` holds exactly what's in `file`.
+fn same_contents(mut from: impl Read, file: &Path) -> bool {
+    const PIECE: u64 = 256 * 1024;
+    let Ok(mut there) = File::open(file) else { return false };
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    loop {
+        a.clear();
+        b.clear();
+        if from.by_ref().take(PIECE).read_to_end(&mut a).is_err() || there.by_ref().take(PIECE).read_to_end(&mut b).is_err() || a != b {
+            return false;
+        }
+        if a.is_empty() {
+            return true;
+        }
+    }
+}
+
 fn unzip_within(zip_path: &Path, maps_dir: &Path, max_map: u64, free: Option<u64>) -> anyhow::Result<Unzipped> {
     let mut zip = zip::ZipArchive::new(File::open(zip_path)?)?;
-    // First what it would unpack, from the zip's own list (nothing unpacked yet): a map too big to
-    // be one, or more than the drive has room for, and nothing is.
-    let mut need = 0u64;
-    for i in 0..zip.len() {
-        let entry = zip.by_index_raw(i)?;
-        let Some(inner) = entry.enclosed_name() else { continue };
-        if entry.is_dir() {
-            continue;
+    let wanted = wanted_files(&mut zip, max_map)?;
+    let places = places(&wanted);
+    let lied = |w: &Wanted| t!("maps.import.zipLied", file = shown_name(&w.inner));
+
+    // Start files for a Rust server (other scripts are left): read, not written yet.
+    let mut scripts: Vec<(&Path, String)> = Vec::new();
+    for (w, place) in wanted.iter().zip(&places).filter(|(w, _)| w.kind == Kind::Script) {
+        let mut bytes = Vec::new();
+        match crate::archive::copy_limited(&mut zip.by_index(w.index)?, &mut bytes, MAX_SCRIPT) {
+            Ok(Some(_)) => {}
+            Ok(None) => anyhow::bail!(lied(w)),
+            Err(_) => continue,
         }
-        let file = inner.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if is_map(&inner) {
-            if entry.size() > max_map {
-                anyhow::bail!(t!("maps.import.mapTooBig", file, size = size_text(entry.size()), limit = size_text(max_map)));
-            }
-            need += entry.size();
-        } else if has_ext(&inner, "json") && entry.size() <= MAX_JSON {
-            need += entry.size();
+        let Some(text) = String::from_utf8(bytes).ok().filter(|text| text.contains("RustDedicated")) else { continue };
+        if scripts.len() == MAX_START_FILES {
+            anyhow::bail!(t!("maps.import.tooMany", n = MAX_START_FILES));
         }
-    }
-    if let Some(free) = free.filter(|free| need.saturating_add(KEEP_FREE) > *free) {
-        anyhow::bail!(t!("maps.import.zipNoRoom", need = size_text(need), free = size_text(free)));
-    }
-    let dest_dir = zip_folder(maps_dir, zip_path);
-    let mut out = Unzipped::default();
-    // Start files: once it's known whether there are maps.
-    let mut scripts: Vec<(std::ffi::OsString, String)> = Vec::new();
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i)?;
-        let Some(inner) = entry.enclosed_name() else { continue };
-        if entry.is_dir() {
-            continue;
-        }
-        let json = has_ext(&inner, "json") && entry.size() <= MAX_JSON;
-        let script = (has_ext(&inner, "bat") || has_ext(&inner, "sh")) && entry.size() <= MAX_SCRIPT;
-        if !is_map(&inner) && !json && !script {
-            continue;
-        }
-        let Some(file_name) = inner.file_name() else { continue };
-        if script {
-            // Only a start file for a Rust server.
-            let mut text = String::new();
-            if std::io::Read::read_to_string(&mut entry, &mut text).is_ok() && text.contains("RustDedicated") {
-                scripts.push((file_name.to_os_string(), text));
-            }
-            continue;
-        }
-        std::fs::create_dir_all(&dest_dir)?;
-        let dest = dest_dir.join(file_name);
-        let mut file = File::create(&dest)?;
-        // No more than the zip says it holds (what was checked above).
-        let claimed = entry.size();
-        let copied = std::io::copy(&mut std::io::Read::take(&mut entry, claimed.saturating_add(1)), &mut file)?;
-        if copied > claimed {
-            drop(file);
-            let _ = std::fs::remove_file(&dest);
-            anyhow::bail!(t!("maps.import.zipLied", file = file_name.to_string_lossy()));
-        }
-        if json {
-            out.files.push(dest);
-        } else {
-            out.maps.push(dest);
-        }
+        scripts.push((place, text));
     }
     // A map's start file goes next to it (its settings go into the map's start files); a
     // procedural map's, or one in a .zip without maps, is kept like one dropped on DropLaunch.
-    for (file_name, text) in scripts {
-        if out.maps.is_empty() || startfile::makes_its_own_map(&text) {
-            if startfile::use_of(&text).is_some() {
-                out.scripts.push((file_name.to_string_lossy().into_owned(), text));
+    let has_maps = wanted.iter().any(|w| w.kind == Kind::Map);
+    let (for_maps, others): (Vec<_>, Vec<_>) = scripts.into_iter().partition(|(_, text)| has_maps && !startfile::makes_its_own_map(text));
+    let mut out = Unzipped {
+        scripts: others.into_iter().filter(|(_, text)| startfile::use_of(text).is_some()).map(|(place, text)| (shown_name(place), text)).collect(),
+        ..Default::default()
+    };
+
+    // The folder: the zip's own, unless something in it isn't what this zip holds (a map edited
+    // since, or another version): that stays, and this one goes next to it.
+    let files: Vec<(&Wanted, &PathBuf)> = wanted.iter().zip(&places).filter(|(w, _)| w.kind != Kind::Script).collect();
+    let base = zip_folder(maps_dir, zip_path);
+    let mut number = 1;
+    let mut there: HashSet<PathBuf> = HashSet::new();
+    out.dir = loop {
+        let dir = if number == 1 { base.clone() } else { base.with_file_name(format!("{} ({number})", shown_name(&base))) };
+        there.clear();
+        let mut fits = true;
+        for (w, place) in &files {
+            let dest = dir.join(place);
+            let Ok(meta) = std::fs::symlink_metadata(&dest) else { continue };
+            if meta.len() != w.size || !same_contents(zip.by_index(w.index)?, &dest) {
+                fits = false;
+                break;
             }
-            continue;
+            there.insert(dest);
         }
-        std::fs::create_dir_all(&dest_dir)?;
-        let dest = dest_dir.join(file_name);
-        std::fs::write(&dest, text)?;
+        for (place, text) in &for_maps {
+            let dest = dir.join(place);
+            if fits && std::fs::symlink_metadata(&dest).is_ok() {
+                fits = std::fs::read(&dest).is_ok_and(|bytes| bytes == text.as_bytes());
+                there.insert(dest);
+            }
+        }
+        if fits {
+            break dir;
+        }
+        number += 1;
+    };
+
+    // More than the drive has room for: nothing is unpacked.
+    let need = files.iter().filter(|(_, place)| !there.contains(&out.dir.join(place))).fold(0u64, |sum, (w, _)| sum.saturating_add(w.size));
+    if let Some(free) = free.filter(|free| need.saturating_add(KEEP_FREE) > *free) {
+        anyhow::bail!(t!("maps.import.zipNoRoom", need = size_text(need), free = size_text(free)));
+    }
+    for (w, place) in files {
+        let dest = out.dir.join(place);
+        if !there.contains(&dest) {
+            std::fs::create_dir_all(dest.parent().unwrap_or(&out.dir))?;
+            // Under its own name once it's whole, and no more than the zip says it holds.
+            let part = dest.with_file_name(format!("{}.part", shown_name(place)));
+            let copied = zip.by_index(w.index).map_err(std::io::Error::from).and_then(|mut entry| crate::archive::copy_limited(&mut entry, &mut File::create(&part)?, w.size));
+            let done = match copied {
+                Ok(Some(_)) => std::fs::rename(&part, &dest).map_err(anyhow::Error::from),
+                Ok(None) => Err(anyhow::anyhow!(lied(w))),
+                Err(e) => Err(e.into()),
+            };
+            if let Err(problem) = done {
+                let _ = std::fs::remove_file(&part);
+                return Err(problem);
+            }
+        }
+        if w.kind == Kind::Map {
+            out.maps.push(dest);
+        } else {
+            out.files.push(dest);
+        }
+    }
+    for (place, text) in for_maps {
+        let dest = out.dir.join(place);
+        if !there.contains(&dest) {
+            std::fs::create_dir_all(dest.parent().unwrap_or(&out.dir))?;
+            std::fs::write(&dest, text)?;
+        }
         out.start_files.push(dest);
     }
     Ok(out)
@@ -430,6 +557,98 @@ mod tests {
         let _ = std::fs::remove_dir_all(base);
     }
 
+    fn zip_of(path: &Path, files: &[(&str, &[u8])]) {
+        let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    /// Fourth sweep, D2: the same zip again used to write over a map edited since.
+    #[test]
+    fn a_zip_never_writes_over_a_map_that_changed() {
+        let base = temp_dir("again");
+        let maps = base.join("Maps");
+        let zip_path = base.join("Rally.zip");
+        let start = b"RustDedicated.exe -batchmode +server.maxplayers 50".as_slice();
+        zip_of(&zip_path, &[("Rally.map", b"first"), ("start.bat", start)]);
+        let first = import(std::slice::from_ref(&zip_path), &maps);
+        let map = maps.join("Rally").join("Rally.map");
+        assert_eq!((first.maps, first.notes.len()), (vec![map.display().to_string()], 0));
+
+        // The same again: the one that's there, nothing new.
+        let again = import(std::slice::from_ref(&zip_path), &maps);
+        assert_eq!((again.maps, again.notes.len()), (vec![map.display().to_string()], 0));
+        assert_eq!(find(&maps).len(), 1);
+
+        // Edited in between (the same size, too): it stays, the zip's goes next to it, once.
+        for edited in ["three evenings of edits", "FIRST"] {
+            std::fs::write(&map, edited).unwrap();
+            let beside = maps.join("Rally (2)").join("Rally.map");
+            for _ in 0..2 {
+                let r = import(std::slice::from_ref(&zip_path), &maps);
+                assert_eq!(r.maps, [beside.display().to_string()]);
+                assert_eq!(r.start_files, [maps.join("Rally (2)").join("start.bat").display().to_string()]);
+                assert!(r.notes.len() == 1 && r.notes[0].contains("Rally (2)") && r.problems.is_empty(), "{r:?}");
+                assert_eq!(r.zip_folders, [(zip_path.clone(), maps.join("Rally (2)"))]);
+            }
+            assert_eq!(std::fs::read_to_string(&map).unwrap(), edited);
+            assert_eq!(std::fs::read_to_string(&beside).unwrap(), "first");
+            assert_eq!(find(&maps).len(), 2);
+        }
+        // Another version under the same name: a third one.
+        zip_of(&zip_path, &[("Rally.map", b"second"), ("start.bat", start)]);
+        assert_eq!(import(&[zip_path], &maps).maps, [maps.join("Rally (3)").join("Rally.map").display().to_string()]);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// Fourth sweep, L2: two maps with one name keep their folders, each with its start file.
+    #[test]
+    fn two_maps_with_one_name_are_both_there() {
+        let base = temp_dir("two");
+        let maps = base.join("Maps");
+        let zip_path = base.join("Two.zip");
+        zip_of(&zip_path, &[("Pack/small/Arena.map", b"small"), ("Pack/small/start.bat", b"RustDedicated.exe +decay.scale 0"), ("Pack/big/arena.map", b"the big one"), ("Pack/kit.json", b"{}")]);
+        let r = import(&[zip_path], &maps);
+        let dir = maps.join("Two");
+        assert_eq!(r.maps, [dir.join("small").join("Arena.map").display().to_string(), dir.join("big").join("arena.map").display().to_string()]);
+        assert_eq!(std::fs::read_to_string(dir.join("small").join("Arena.map")).unwrap(), "small");
+        assert_eq!(std::fs::read_to_string(dir.join("big").join("arena.map")).unwrap(), "the big one");
+        assert_eq!(r.start_files, [dir.join("small").join("start.bat").display().to_string()]);
+        assert!(dir.join("kit.json").is_file() && r.problems.is_empty() && r.notes.is_empty(), "{r:?}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// Fourth sweep, X3: a start file is read up to its limit, whatever the zip says its size is.
+    #[test]
+    fn a_start_file_that_lies_about_its_size_is_stopped() {
+        let base = temp_dir("long-script");
+        let maps = base.join("Maps");
+        let zip_path = base.join("Island.zip");
+        let mut script = b"RustDedicated.exe +server.maxplayers 50 rem ".to_vec();
+        script.resize(MAX_SCRIPT as usize * 4, b'x');
+        zip_of(&zip_path, &[("Island.map", b"map"), ("start.bat", &script)]);
+        // As it is: too big to be a start file, so it's left.
+        let r = unzip_within(&zip_path, &maps, MAX_MAP, None).unwrap();
+        assert_eq!((r.maps.len(), r.start_files.len()), (1, 0));
+        // Saying it has 100 bytes.
+        let mut bytes = std::fs::read(&zip_path).unwrap();
+        let central = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+        bytes[central + 24..central + 28].copy_from_slice(&100u32.to_le_bytes());
+        std::fs::write(&zip_path, &bytes).unwrap();
+        let _ = std::fs::remove_dir_all(&maps);
+        let refused = unzip_within(&zip_path, &maps, MAX_MAP, None).err().expect("refused").to_string();
+        assert!(refused.contains("start.bat"), "{refused}");
+        assert!(!maps.exists(), "nothing unpacked");
+        // Far too many files.
+        let names: Vec<String> = (0..=MAX_FILES).map(|i| format!("{i}.json")).collect();
+        zip_of(&zip_path, &names.iter().map(|n| (n.as_str(), b"{}".as_slice())).collect::<Vec<_>>());
+        assert!(unzip_within(&zip_path, &maps, MAX_MAP, None).is_err() && !maps.exists());
+        let _ = std::fs::remove_dir_all(base);
+    }
+
     /// A map too big to be one, or a zip that needs more room than the drive has: nothing is
     /// unpacked. One that unpacks to more than it says it holds is stopped there.
     #[test]
@@ -466,7 +685,7 @@ mod tests {
         let lied = unzip_within(&lying, &maps, MAX_MAP, None).err().expect("refused").to_string();
         assert!(lied.contains("big.map"), "{lied}");
         let unpacked = maps.join("lying").join("big.map");
-        assert!(!unpacked.exists() || std::fs::metadata(&unpacked).unwrap().len() <= 1000);
+        assert!(!unpacked.exists() && !unpacked.with_file_name("big.map.part").exists());
         let _ = std::fs::remove_dir_all(base);
     }
 }

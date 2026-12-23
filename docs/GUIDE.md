@@ -206,8 +206,11 @@ stays while the mouse is on it.
   they are, like v1, so a re-export is picked up on the next start; maps in a `.zip` are unpacked
   into `Maps\<zip name>\`. A `.zip` with a map that would unpack to more than 2 GB, or that needs
   more room than the drive has (keeping 256 MB free), is refused before anything is unpacked, and
-  a file that unpacks to more than the zip says is stopped there. What else the zip holds is used too: a kit file is added to the kits, a
-  DropLaunch theme or language file is added (not switched to; Settings has it), and a start file (a .bat or
+  a file that unpacks to more than the zip says is stopped there. The same zip again uses what's
+  there. When something in it differs from what's in that folder (a new version, or a map you
+  edited), the folder stays as it is and the zip goes to `Maps\<zip name> (2)\`, with a message.
+  Two maps with the same name in one zip keep the zip's folders. What else the zip holds is used
+  too: a kit file is added to the kits, a DropLaunch theme or language file is added (not switched to; Settings has it), and a start file (a .bat or
   .sh that runs RustDedicated) is put next to the map, where its settings go into the map's own
   start files (other files stay in the zip). A start file dropped on its own (`.bat`, `.cmd` or
   `.sh`, like one from droplaunch.gg's generator) is kept to choose (see Start files below); any
@@ -236,8 +239,9 @@ stays while the mouse is on it.
   name (Rust runs those as console commands: `+ownerid <id>` would make that player the owner),
   `global.`, `oxide.`, `o.`, `carbon.`, `c.`, `harmony.`, `app.` and `rcon.` settings, `server.ip`,
   `server.secure`, `server.encryption`, `server.eac`, `server.url`, `server.headerimage`,
-  `server.logoimage`, `server.official`, `server.stats`, and any value that is a web address or a
-  path. The console names what was left out when the map starts, and a start file an older
+  `server.logoimage`, `server.official`, `server.stats`, and any value that is a web address, a
+  path or a command itself (it starts with `+`, or with `-` and a letter). The console names
+  what was left out when the map starts, and a start file an older
   DropLaunch wrote with one of them is written again without it.
 - **Your start files**: a start file dropped on the window or the exe, or found in a dropped `.zip`
   (one that runs RustDedicated with `+server.` settings), is copied to `StartFiles\` in the data
@@ -643,7 +647,8 @@ in an icon saying what.
   the file changes; kept in `Add-ons\hidden.json`); one that's added shows there again only when
   its version is newer. At the start a toast says when there are some. Nothing is added by itself. An update marks what it may do that
   the old one couldn't (**New:**) and says so when its name or maker changed, since it gets what
-  the old one saved. Each has its switch and **Remove**. A page that hasn't started 5 seconds after
+  the old one saved. A folder you're making has to be outside the Add-ons folder (DropLaunch says so).
+  Each has its switch and **Remove**. A page that hasn't started 5 seconds after
   it loaded shows "didn't start" with **Reload**; a folder you're making shows its script errors as
   toasts. One that misbehaves: its link question has **Turn this add-on off**, and
   `DropLaunch.exe --no-addons` starts with every add-on off for that run. An add-on with **Config
@@ -674,7 +679,8 @@ in an icon saying what.
   - **Start arguments, For every server**: `+name value` arguments added to every start file
     DropLaunch makes, last, so they win over a start file's own. An example is
     `+rustedit.key "your key"`, which encrypted RustEdit maps need.
-    - Values have to be plain: none of `" % $ \` ^ & | < > !`.
+    - Values have to be plain: none of `" % $ \` ^ & | < > !`, and no `+` at the start (Rust would
+      run it as a command).
     - DropLaunch's own arguments can't go here: the map, the world folder, RCON, the log, and the
       procedural map's level, seed and size.
     - The text is saved tidied up. Start files carry a hash of these arguments (a `rem` line) and

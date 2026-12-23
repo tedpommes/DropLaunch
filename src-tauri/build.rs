@@ -32,6 +32,15 @@ fn manifest() {
     println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", file.display());
     // Only that: no UAC part (as before, it runs as the user who started it).
     println!("cargo:rustc-link-arg=/MANIFESTUAC:NO");
+    // Windows' own DLLs only from System32. DropLaunch.exe runs from anywhere, Downloads too: a
+    // dwmapi.dll someone got you to save next to it would be loaded and run otherwise.
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+    // secur32.dll brings in sspicli.dll, which that doesn't cover: it's loaded at its first use, after
+    // platform::only_windows_own_dlls.
+    println!("cargo:rustc-link-arg-bins=/DELAYLOAD:secur32.dll");
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
+    // (The exe's empty test build has no use for secur32.dll: no warning about that.)
+    println!("cargo:rustc-link-arg-bins=/IGNORE:4199");
 }
 
 /// ui/lang/en.json is in the exe as one of the UI's files, and the Rust side needs it as well (its
